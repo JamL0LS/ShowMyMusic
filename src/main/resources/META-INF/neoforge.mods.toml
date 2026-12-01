@@ -9,7 +9,6 @@ displayName="Show My Music"
 authors="Show My Music contributors"
 displayURL="https://github.com/JamL0LS/ShowMyMusic"
 logoFile="icon.png"
-logoBlur=false
 description='''Your current Last.fm or stats.fm song above your name, with cover art, cover colors and scrolling text.'''
 [[dependencies.listeningtags]]
 modId="neoforge"
