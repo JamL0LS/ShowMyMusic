@@ -25,7 +25,7 @@ import java.util.Properties;
 /** Fetches the current song from stats.fm or Last.fm. */
 public final class MusicApi {
     private static final HttpClient HTTP = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(8)).build();
-    private static final String USER_AGENT = "ShowMyMusic/1.4.4 (Minecraft NeoForge mod)";
+    private static final String USER_AGENT = "ShowMyMusic/1.4.5 (Minecraft NeoForge mod)";
     private static final int MAX_JSON_BYTES = 256 * 1024;
     private static final long MAX_RETRY_AFTER_MS = 10 * 60 * 1000;
 
