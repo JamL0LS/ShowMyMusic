@@ -1,1 +1,87 @@
-# ShowMyMusic
+# Show My Music
+
+Show My Music puts the song you're listening to above your head. Friends see a small card with the album cover, song and artist, and it updates when your song changes. It works with stats.fm and Last.fm. On a server it also keeps track of what everyone has been playing, so you can see who listens the most.
+
+## What it does
+
+### Song cards above players
+
+- Everyone who's sharing gets a card over their head with the cover art, song title and artists.
+- The card picks its color from the album cover and keeps the text readable on top of it.
+- Long titles and artist names scroll instead of getting cut off.
+- When the song changes, the cover, text and color fade into the new ones. When music starts, the card slides up into place.
+- Cards are hidden behind walls, and they respect invisibility, team name tag rules and hidden HUD (F1).
+- Cards stay visible on faraway players, even past the distance where the player model stops being drawn.
+- The text uses the game's font, so it matches your resource pack.
+
+### Your own song in first person
+
+In first person you can't see the card over your own head, so a popup shows on the left of the screen instead. It slides in when a song starts or changes and slides out after 10 seconds, or you can keep it up the whole time.
+
+The popup comes in small, normal and large. To move it, click **Adjust Popup Position**. The settings get out of the way and you drag the real popup up or down over your game until it's where you want it.
+
+### Listening stats for your server
+
+Type `/showallmusic` to see what everyone on the server has been listening to. The **Players** tab lists everyone who's been listening, online players first. Click a name to see how long they've listened, how many songs they've played, their most played artist, and their recent songs with covers.
+
+The **Leaderboard** tab ranks everyone by listening time, number of different songs, or plays of their favorite artist. The top three get gold, silver and bronze.
+
+You can look at the last week, month, six months, year, or all time. The screen updates while it's open, and there's a refresh button as well.
+
+A play counts once you've heard about 90% of the song, so skipping through a playlist won't pad your numbers. Skipped songs still show up in your recent songs if you listened for at least 30 seconds. Stats are saved with the world and survive a restart.
+
+## stats.fm or Last.fm?
+
+Both work, but use stats.fm if you can. It tells the mod exactly where you are in a song, which means:
+
+- your card shows a progress bar with the time
+- songs appear on your card sooner
+- plays and listening time are tracked more accurately
+
+Last.fm only reports what you're playing, not how far in you are. Last.fm cards have no progress bar, and play counts are more of an estimate.
+
+To use stats.fm, paste your profile link (like `https://stats.fm/yourname`). Turn on **Currently Playing** in your stats.fm privacy settings, and make sure your music app is synced with stats.fm.
+
+To use Last.fm, paste your profile link or just your username. Your music app has to send **Now Playing** to Last.fm (scrobbling).
+
+Neither service needs an API key or password.
+
+## Getting started
+
+1. In a world, type `/showmymusic`.
+2. On the **Music Account** tab, pick stats.fm or Last.fm, paste your profile link, and click **Save & connect**.
+3. Play some music. Your card should show up within a few seconds.
+
+## Settings
+
+Open the settings with `/showmymusic` or from the Mods menu.
+
+**Music Account**
+- **Music service:** stats.fm or Last.fm
+- **Profile link:** your stats.fm or Last.fm profile
+- **Share my music:** turn it off to stop sending your song to the server
+
+**Display**
+- **Show my card:** your popup in first person and your card in third person
+- **Keep popup on screen:** keep the popup up instead of hiding it after 10 seconds
+- **Popup size:** small, normal or large
+- **Adjust Popup Position:** drag the popup where you want it
+- **Other players' cards:** turn off the cards above everyone else
+- **Card view distance:** how far away other players' cards show up
+
+## Commands and keys
+
+| Command | What it opens |
+| --- | --- |
+| `/showmymusic` | Your settings |
+| `/showallmusic` | Listening stats and leaderboard for the server |
+
+You can bind a key to each one under **Options → Controls → Key Binds → Show My Music**. Both start unbound so they don't clash with other mods.
+
+## Privacy
+
+The server only gets the song title, artist and cover link you're sharing. It never sees your password, your API keys, or your stats.fm or Last.fm username. Turn off **Share my music** and nothing is sent. Your card is also cleared when you leave the server.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
