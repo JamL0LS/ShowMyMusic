@@ -165,7 +165,8 @@ public final class ClientMod {
         nextPoll = System.currentTimeMillis() + 1100;
         failures = 0;
         publish(Track.EMPTY);
-        status = settings.enabled ? "Checking your profile…" : "Sharing is off.";
+        status = !settings.enabled ? "Sharing is off."
+                : settings.profile.isBlank() ? "Add your profile link to start sharing." : "Checking your profile…";
     }
 
     /** Saves a settings change right away. Returns false if the file couldn't be written. */

@@ -159,8 +159,9 @@ public final class ConfigScreen extends ModScreen {
                 || !profileText.strip().equals(profileLink(settings.profile, settings.service));
         if (!changed) return true;
         try {
-            String name = profileText.isBlank() && !sharing ? "" : Settings.profileName(profileText, service);
-            if (sharing && MusicApi.needsApiKey(service) && !key.matches("[0-9a-fA-F]{32}")) {
+            // An empty profile is allowed so players can close the screen without connecting yet.
+            String name = profileText.isBlank() ? "" : Settings.profileName(profileText, service);
+            if (sharing && !name.isEmpty() && MusicApi.needsApiKey(service) && !key.matches("[0-9a-fA-F]{32}")) {
                 throw new IllegalArgumentException("Enter your 32-character Last.fm API key.");
             }
             if (!ClientMod.update(next -> {
