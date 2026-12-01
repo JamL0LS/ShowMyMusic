@@ -220,8 +220,11 @@ public final class ConfigScreen extends ModScreen {
         graphics.drawWordWrap(font, Component.literal(help), left, textTop, width, MUTED);
 
         boolean relay = ClientMod.relayAvailable();
-        graphics.drawString(font, relay ? "● Connected — other players can see your song"
-                : "● This server doesn't have Show My Music, so only you see your card", left, textTop + 24, relay ? GOOD : WARN);
+        boolean sharingSong = ClientMod.settings.enabled && !ClientMod.settings.profile.isBlank();
+        String server = !relay ? "● This server doesn't have Show My Music, so only you see your card"
+                : sharingSong ? "● Connected — other players can see your song"
+                : "● Not sharing — other players can't see your song";
+        graphics.drawString(font, server, left, textTop + 24, relay && sharingSong ? GOOD : WARN);
 
         // Status gets two lines; anything longer is cut off with an ellipsis.
         String status = error.isEmpty() ? ClientMod.status : error;
