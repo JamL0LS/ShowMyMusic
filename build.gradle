@@ -1,0 +1,48 @@
+plugins {
+    id 'java-library'
+    id 'net.neoforged.moddev' version '2.0.141'
+}
+
+version = '1.4.4'
+group = 'dev.listeningtags'
+base { archivesName = 'show-my-music-neoforge-1.21.1' }
+java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+
+neoForge {
+    version = '21.1.219'
+    parchment {
+        minecraftVersion = '1.21.1'
+        mappingsVersion = '2024.11.17'
+    }
+    runs {
+        client { client() }
+        server {
+            server()
+            programArgument '--nogui'
+        }
+    }
+    mods {
+        listeningtags { sourceSet sourceSets.main }
+    }
+}
+
+tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
+
+// SelfTest is a plain main() that checks parsing, packets, colors and animation timing.
+sourceSets.test.compileClasspath += sourceSets.main.compileClasspath
+sourceSets.test.runtimeClasspath += sourceSets.main.compileClasspath
+tasks.register('selfTest', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'dev.listeningtags.SelfTest'
+    jvmArgs '-Djava.awt.headless=true'
+}
+tasks.named('check') { dependsOn 'selfTest' }
+
+// Only the public gateway URL is packaged. The Last.fm API key stays on the Worker.
+def gatewayUrl = providers.environmentVariable('SHOW_MY_MUSIC_GATEWAY_URL')
+        .orElse('https://show-my-music-lastfm.show-my-music-lastfm-gateway.workers.dev')
+tasks.named('processResources') {
+    inputs.property('lastfmGatewayUrl', gatewayUrl)
+    from('src/main/templates') { expand(lastfmGatewayUrl: gatewayUrl.get()) }
+}

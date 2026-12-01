@@ -1,0 +1,97 @@
+package dev.listeningtags.client;
+
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+import dev.listeningtags.Track;
+import java.io.IOException;
+import java.net.URI;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import net.neoforged.fml.loading.FMLPaths;
+
+/** Client settings, stored as JSON in config/listeningtags.json. */
+public final class Settings {
+    static final String SAVE_ERROR = "Could not save config/listeningtags.json.";
+    private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
+
+    public String service = Track.STATS_FM;
+    public String profile = "";
+    public String lastfmApiKey = "";
+    public boolean enabled = true;
+    public boolean showOwn = true;
+    public boolean alwaysShowPopup;
+    public int popupY = 0;
+    /** Index into {@link CardPainter#POPUP_SIZES}: small, normal, large. */
+    public int popupSize = 1;
+    public boolean showOthers = true;
+    /** Blocks; 0 draws other players' cards as far as the server sends players. */
+    public int cardDistance = 0;
+
+    public Settings() {}
+
+    Settings(Settings other) {
+        service = other.service;
+        profile = other.profile;
+        lastfmApiKey = other.lastfmApiKey;
+        enabled = other.enabled;
+        showOwn = other.showOwn;
+        alwaysShowPopup = other.alwaysShowPopup;
+        popupY = other.popupY;
+        popupSize = other.popupSize;
+        showOthers = other.showOthers;
+        cardDistance = other.cardDistance;
+    }
+
+    public static Settings load() {
+        try {
+            Settings loaded = GSON.fromJson(Files.readString(file()), Settings.class);
+            if (loaded != null && loaded.service != null && loaded.profile != null && loaded.lastfmApiKey != null) {
+                loaded.popupY = Math.clamp(loaded.popupY, 0, 100);
+                loaded.popupSize = Math.clamp(loaded.popupSize, 0, CardPainter.POPUP_SIZES.length - 1);
+                loaded.cardDistance = Math.clamp(loaded.cardDistance, 0, 1024);
+                return loaded;
+            }
+        } catch (Exception ignored) {
+            // Missing or broken file: fall back to defaults.
+        }
+        return new Settings();
+    }
+
+    /** Writes to a temp file first so a crash mid-save can't leave a half-written config. */
+    public void save() throws IOException {
+        Path file = file();
+        Files.createDirectories(file.getParent());
+        Path temp = file.resolveSibling("listeningtags.json.tmp");
+        Files.writeString(temp, GSON.toJson(this));
+        Files.move(temp, file, StandardCopyOption.REPLACE_EXISTING);
+    }
+
+    /**
+     * Accepts a bare username or a full profile link (https://stats.fm/name or
+     * https://www.last.fm/user/name) and returns just the username.
+     */
+    public static String profileName(String input, String service) {
+        String value = input.strip();
+        boolean stats = service.equals(Track.STATS_FM);
+        if (value.startsWith("http://") || value.startsWith("https://")) {
+            URI uri = URI.create(value);
+            String host = uri.getHost();
+            String expected = stats ? "stats.fm" : "last.fm";
+            if (host == null || !(host.equals(expected) || host.equals("www." + expected))) {
+                throw new IllegalArgumentException("Use a " + expected + " profile URL.");
+            }
+            String[] parts = uri.getPath().split("/");
+            if (stats) value = parts.length > 1 ? parts[1] : "";
+            else value = parts.length > 2 && parts[1].equals("user") ? parts[2] : "";
+        }
+        if (!value.matches("[A-Za-z0-9_.-]{1,100}")) {
+            throw new IllegalArgumentException("Enter your profile username or full profile URL.");
+        }
+        return value;
+    }
+
+    private static Path file() {
+        return FMLPaths.CONFIGDIR.get().resolve("listeningtags.json");
+    }
+}

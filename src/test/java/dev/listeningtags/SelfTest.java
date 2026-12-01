@@ -1,0 +1,320 @@
+package dev.listeningtags;
+
+import com.google.gson.JsonParser;
+import dev.listeningtags.client.CardPainter;
+import dev.listeningtags.client.CardAssets;
+import dev.listeningtags.client.Settings;
+import dev.listeningtags.client.CardTransition;
+import dev.listeningtags.client.ClippedText;
+import java.awt.*;
+import java.awt.image.BufferedImage;
+import java.nio.file.*;
+import javax.imageio.ImageIO;
+
+public final class SelfTest {
+    private static void check(boolean condition, String message) { if (!condition) throw new AssertionError(message); }
+    public static void main(String[] args) throws Exception {
+        var buffer = new net.minecraft.network.RegistryFriendlyByteBuf(io.netty.buffer.Unpooled.buffer(), net.minecraft.core.RegistryAccess.EMPTY);
+        var original = new ListeningTags.SongPacket(java.util.UUID.randomUUID(), new Track("Wire song", "A, B", "", "stats.fm", 1200, 5000, "A"));
+        ListeningTags.SongPacket.CODEC.encode(buffer, original);
+        check(ListeningTags.SongPacket.CODEC.decode(buffer).equals(original), "multiplayer packet round trip");
+        buffer.release();
+        String stats = "{\"item\":{\"isPlaying\":true,\"progressMs\":34395,\"track\":{\"name\":\"Mona Lisa - Maybe Mashup\",\"durationMs\":258102,\"artists\":[{\"name\":\"Porter Robinson\"},{\"name\":\"G Jones\"}],\"albums\":[{\"image\":\"https://i.scdn.co/image/example\"}]}}}";
+        Track track = MusicApi.stats(JsonParser.parseString(stats).getAsJsonObject());
+        check(track.title().equals("Mona Lisa - Maybe Mashup"), "stats.fm title");
+        check(track.artist().equals("Porter Robinson, G Jones") && track.progress() == 34395, "stats.fm artists/timing");
+        check(track.mainArtist().equals("Porter Robinson") && track.sanitized().mainArtist().equals("Porter Robinson"), "stats.fm main artist");
+        check(!MusicApi.stats(JsonParser.parseString("{\"item\":null}").getAsJsonObject()).active(), "offline profile");
+        check(!MusicApi.stats(JsonParser.parseString(stats.replace("true", "false")).getAsJsonObject()).active(), "paused activity");
+        Track gateway = MusicApi.gateway(JsonParser.parseString("{\"active\":true,\"title\":\"Shared lookup\",\"artist\":\"Artist\",\"artwork\":\"\"}").getAsJsonObject());
+        check(gateway.active() && gateway.title().equals("Shared lookup"), "username-only gateway parsing");
+        check(!MusicApi.gateway(JsonParser.parseString("{\"active\":false}").getAsJsonObject()).active(), "gateway offline activity");
+        check(MusicApi.gateway(JsonParser.parseString("{\"active\":true,\"title\":\"T\",\"duration\":258000}").getAsJsonObject()).duration() == 258000, "gateway duration");
+        String lastfm = "{\"recenttracks\":{\"track\":[{\"name\":\"Song\",\"artist\":{\"#text\":\"Artist\"},\"@attr\":{\"nowplaying\":\"true\"},\"image\":[{\"#text\":\"https://lastfm.freetls.fastly.net/i/u/300x300/test.png\"}]}]}}";
+        Track last = MusicApi.lastfm(JsonParser.parseString(lastfm).getAsJsonObject());
+        check(last.active() && last.artist().equals("Artist") && last.progress() == -1, "Last.fm now playing");
+        check(!MusicApi.lastfm(JsonParser.parseString(lastfm.replace("true", "false")).getAsJsonObject()).active(), "never present old scrobbles as live");
+        Track gatewayArt = MusicApi.gateway(JsonParser.parseString("{\"active\":true,\"title\":\"T\",\"artwork\":\"https://lastfm-img.freetls.fastly.net/i/u/300x300/a.png\"}").getAsJsonObject()).sanitized();
+        check(gatewayArt.artwork().equals("https://lastfm.freetls.fastly.net/i/u/300x300/a.png"), "dead Last.fm image host is rewritten");
+        check(Track.safeArtwork("https://i.scdn.co.evil.test/image").isEmpty(), "artwork host boundary");
+        check(Track.safeArtwork("https://127.0.0.1/image").isEmpty(), "local address rejected");
+        check(Track.safeArtwork("https://i.scdn.co:444/image").isEmpty(), "nonstandard port rejected");
+        check(Track.clean("a\nb§c",256).equals("a b c"), "control and formatting removed");
+        check(Settings.profileName("https://stats.fm/hosps", "stats.fm").equals("hosps"), "stats profile URL");
+        check(Settings.profileName("https://www.last.fm/user/example", "Last.fm").equals("example"), "Last.fm profile URL");
+        check(CardPainter.scroll(100, 0) == 0 && CardPainter.scroll(100, 3) > 0, "marquee movement and pause");
+        BufferedImage cover = new BufferedImage(104,104,BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = cover.createGraphics(); g.setColor(new Color(190,25,65)); g.fillRect(0,0,104,104); g.setColor(Color.WHITE); g.fillRect(0,0,20,20); g.dispose();
+        check(CardPainter.dominant(cover) == 0xbe1941, "dominant color is modal, not average");
+        check(CardPainter.mix(0xff0000, 0x0000ff, 0.5f) == 0x800080, "background color interpolation");
+        check(CardPainter.gradient(0, 0) == 0 && CardPainter.gradient(1, 1) == 1, "gradient endpoints");
+        check(CardPainter.gradient(0.5f, 0) > CardPainter.gradient(0.5f, 1), "soft color sweep");
+        check(MusicApi.retryAfterMillis("30", 0) == 30000, "honor Retry-After seconds");
+        check(MusicApi.retryAfterMillis("Thu, 26 Nov 2026 07:31:00 GMT", java.time.Instant.parse("2026-11-26T07:30:00Z").toEpochMilli()) == 60000, "honor Retry-After date");
+        check(MusicApi.retryAfterMillis("bad header",0) == 0 && MusicApi.retryAfterMillis("999999",0)==600000, "bounded retry headers");
+        statsCheck();
+        transitionCheck(track);
+        progressCheck(track);
+        check(CardPainter.popupSlide(0, false) == 0 && CardPainter.popupSlide(225, false) == 0.5f
+                && CardPainter.popupSlide(450, false) == 1, "popup slides in");
+        check(CardPainter.popupSlide(10450, false) == 1 && CardPainter.popupSlide(10675, false) == 0.5f
+                && CardPainter.popupSlide(10900, false) == 0, "popup holds for ten seconds and slides out");
+        check(CardPainter.popupSlide(225, true) == 0.5f && CardPainter.popupSlide(60000, true) == 1,
+                "always-show popup slides in and stays visible past the normal timeout");
+        clipCheck();
+        float card = 40;
+        check(CardPainter.popupTop(300, card, 0) == 8 && CardPainter.popupTop(300, card, 100) == 300 - card - 8, "popup stays inside the screen");
+        check(Math.abs(CardPainter.popupPosition(300, card, CardPainter.popupTop(300, card, 37)) - 37) < 0.01f, "popup position round trip");
+        check(CardPainter.popupPosition(300, card, -500) == 0 && CardPainter.popupPosition(300, card, 5000) == 100, "dragging can't push the popup off screen");
+        check(CardPainter.popupWidth(1000, 0) < CardPainter.popupWidth(1000, 1) && CardPainter.popupWidth(1000, 2) > CardPainter.popupWidth(1000, 1), "popup sizes");
+        CardTransition crouch = new CardTransition();
+        check(crouch.smoothHeight(2.65f, 0) == 2.65f, "first height is used as-is");
+        float mid = crouch.smoothHeight(2.35f, 80);
+        check(mid < 2.65f && mid > 2.35f, "crouching eases the card down instead of jumping");
+        check(Math.abs(crouch.smoothHeight(2.35f, 1000) - 2.35f) < 0.001f, "card settles at the crouched height");
+        if (args.length > 0 && args[0].equals("gateway-live")) {
+            check(MusicApi.usesLastfmGateway(), "gateway URL is packaged");
+            var properties = new java.util.Properties();
+            try (var input = MusicApi.class.getResourceAsStream("/showmymusic-service.properties")) { properties.load(input); }
+            String base = properties.getProperty("lastfmGatewayUrl");
+            var health = JsonParser.parseString(new String(MusicApi.download(base + "/health", 4096), java.nio.charset.StandardCharsets.UTF_8)).getAsJsonObject();
+            check(health.get("configured").getAsBoolean(), "live gateway has its private secret");
+            try {
+                Track result = MusicApi.fetch("Last.fm", "rj", "");
+                System.out.println("Live username-only Last.fm lookup succeeded; playing=" + result.active());
+            } catch (java.io.IOException error) {
+                if (!error.getMessage().contains("HTTP 503")) throw error;
+                System.out.println("Live gateway is reachable and configured; Last.fm recent tracks is temporarily unavailable (503).");
+            }
+        }
+        if (args.length > 0 && args[0].equals("live")) {
+            Track live = MusicApi.fetch("stats.fm", args.length > 1 ? args[1] : "example", "");
+            check(live.active(), "live profile is currently playing");
+            BufferedImage art = CardAssets.readArt(MusicApi.download(live.artwork(),4194304));
+            check(art.getWidth() == 104, "live album image decoded");
+            System.out.println("Live stats.fm verified: " + live.title() + " / " + live.artist());
+        }
+        System.out.println("All listening, privacy, parser, color and marquee checks passed.");
+    }
+    /** A song whose position isn't reported (like Last.fm). */
+    private static Track song(String title, String artist, long duration) { return new Track(title, artist, "", "Last.fm", -1, duration); }
+    /** A stats.fm song at a known position. */
+    private static Track at(Track song, long progress) { return new Track(song.title(), song.artist(), "", "stats.fm", progress, song.duration()); }
+    private static void statsCheck() {
+        long day = PlayerStats.DAY_MS, t0 = 20_000 * day;
+        PlayerStats p = new PlayerStats();
+        Track a = song("A", "Artist", 100_000);
+        p.heard(a, t0, 0);
+        p.heard(a, t0 + 20_000, 10_000);
+        check(p.recent.isEmpty(), "not in recent songs before 30 s heard");
+        for (long t = 30_000; t <= 80_000; t += 10_000) p.heard(a, t0 + t, t);
+        check(p.totalPlays == 0 && p.totalMs == 80_000 && p.recent.size() == 1, "in recent songs after 30 s, no play before 90% heard");
+        p.heard(a, t0 + 90_000, 90_000);
+        check(p.totalPlays == 1 && p.recent.size() == 1 && p.recent.peekFirst().started() == t0, "play counts at 90% heard, listed once");
+        check(p.changes == 2, "one change notice for joining recent songs and one for the play");
+        p.heard(a, t0 + 200_000, 200_000);
+        check(p.totalMs == 120_000, "gaps capped at 30 s");
+        for (long t = 210_000; t <= 270_000; t += 10_000) p.heard(a, t0 + t, t);
+        check(p.totalPlays == 2 && p.recent.size() == 2, "a song on repeat counts again after another full length");
+        p.heard(a, t0 + 600_000, 270_000);
+        check(p.totalMs == 520_000, "paused singleplayer (no ticks) counts the whole gap");
+        p.stopped();
+        p.heard(a, t0 + 620_000, 620_000);
+        check(p.totalMs == 520_000, "music stopping resets the gap clock");
+
+        PlayerStats skip = new PlayerStats();
+        for (long t = 0; t <= 50_000; t += 10_000) skip.heard(a, t0 + t, t);
+        skip.heard(song("B", "Artist", 100_000), t0 + 60_000, 60_000);
+        for (long t = 70_000; t <= 100_000; t += 10_000) skip.heard(a, t0 + t, t);
+        check(skip.totalPlays == 0 && skip.totalMs == 100_000, "skips never count, even coming back to the song");
+        check(skip.recent.size() == 2 && skip.recent.peekLast().title().equals("A"), "a skipped song heard for 30 s is still in recent songs");
+        PlayerStats shortSong = new PlayerStats();
+        for (long t = 0; t <= 20_000; t += 10_000) shortSong.heard(song("Short", "Artist", 20_000), t0 + t, t);
+        check(shortSong.totalPlays == 1 && shortSong.recent.size() == 1, "a full play of a short song is in recent songs");
+
+        PlayerStats paused = new PlayerStats();
+        Track longSong = song("Long", "Artist", 240_000);
+        for (long t = 0; t <= 120_000; t += 10_000) paused.heard(longSong, t0 + t, t);
+        paused.stopped();
+        for (long t = 130_000; t <= 220_000; t += 10_000) paused.heard(longSong, t0 + t, t);
+        check(paused.totalPlays == 0, "paused song not counted before 90% heard");
+        paused.heard(longSong, t0 + 230_000, 230_000);
+        check(paused.totalPlays == 1 && paused.recent.size() == 1, "pausing keeps what was heard of the song");
+
+        PlayerStats lateSwitch = new PlayerStats();
+        for (long t = 0; t <= 80_000; t += 10_000) lateSwitch.heard(a, t0 + t, t);
+        lateSwitch.heard(song("Next", "Artist", 100_000), t0 + 95_000, 95_000);
+        check(lateSwitch.totalPlays == 1 && lateSwitch.recent.peekFirst().title().equals("A"), "the gap before the next song counts for the old song");
+
+        Track threeMinutes = song("Three", "Artist", 180_000);
+        PlayerStats outage = new PlayerStats();
+        for (long t = 0; t <= 60_000; t += 3_000) outage.heard(at(threeMinutes, t), t0 + t, t);
+        outage.stopped(); // the client couldn't reach stats.fm for a minute
+        for (long t = 120_000; t <= 162_000; t += 3_000) outage.heard(at(threeMinutes, t), t0 + t, t);
+        check(outage.totalPlays == 1 && outage.totalMs == 162_000, "time the song kept playing while the client couldn't poll still counts");
+
+        PlayerStats pausedKnown = new PlayerStats();
+        for (long t = 0; t <= 60_000; t += 3_000) pausedKnown.heard(at(threeMinutes, t), t0 + t, t);
+        pausedKnown.stopped();
+        pausedKnown.heard(at(threeMinutes, 60_000), t0 + 600_000, 600_000);
+        check(pausedKnown.totalMs == 60_000, "a pause adds no listening time when the position is known");
+
+        PlayerStats seek = new PlayerStats();
+        for (long t = 0; t <= 30_000; t += 3_000) seek.heard(at(threeMinutes, t), t0 + t, t);
+        seek.heard(at(threeMinutes, 170_000), t0 + 33_000, 33_000);
+        check(seek.totalPlays == 0 && seek.totalMs == 33_000, "skipping ahead only adds the real time that passed");
+
+        PlayerStats boundary = new PlayerStats();
+        Track hundred = song("Hundred", "Artist", 100_000);
+        for (long t = 0; t <= 84_000; t += 3_000) boundary.heard(at(hundred, t), t0 + t, t);
+        boundary.stopped(); // stats.fm reports nothing playing between songs
+        boundary.heard(at(song("After", "Artist", 100_000), 0), t0 + 105_000, 105_000);
+        check(boundary.totalPlays == 1, "the rest of the old song counts after a gap between songs");
+
+        PlayerStats ties = new PlayerStats();
+        ties.play(song("One", "First", 1), t0);
+        ties.play(song("Two", "Second", 1), t0);
+        check(ties.summary(7, t0).topArtist().equals("Second") && ties.summary(0, t0).topArtist().equals("Second"), "artist ties go to the most recent");
+
+        PlayerStats fallback = new PlayerStats();
+        Track noLength = new Track("L", "Artist", "", "Last.fm", -1, 0);
+        for (long t = 0; t <= 300_000; t += 10_000) fallback.heard(noLength, t0 + t, t);
+        check(fallback.totalPlays == 1, "unknown length counts once after 60 s");
+
+        PlayerStats caps = new PlayerStats();
+        Track favorite = new Track("Fav", "Fav, X", "", "stats.fm", 0, 1, "Fav");
+        caps.play(favorite, t0);
+        caps.play(favorite, t0);
+        for (int i = 0; i < 520; i++) {
+            caps.play(song("S" + i, "Artist " + i, 1), t0);
+            caps.addRecent(song("S" + i, "Artist " + i, 1), t0);
+        }
+        check(caps.artistPlays.size() == PlayerStats.MAX_ARTISTS && caps.artistPlays.getInt("Fav") == 2, "artist cap evicts the lowest");
+        check(caps.recent.size() == PlayerStats.MAX_RECENT && caps.recent.peekFirst().title().equals("S519"), "recent songs capped, newest first");
+        check(caps.songs.size() == 521 && caps.summary(0, t0).topArtist().equals("Fav"), "all-time distinct songs and main artist");
+
+        PlayerStats ranges = new PlayerStats();
+        ranges.play(song("Old", "Gone", 1), t0);
+        ranges.play(song("Month", "M", 1), t0 + 300 * day);
+        ranges.play(song("Week", "W", 1), t0 + 400 * day);
+        ranges.play(song("Week", "W", 1), t0 + 400 * day);
+        long now = t0 + 405 * day;
+        check(ranges.log.size() == 3 && !ranges.artists.contains("Gone"), "plays past a year leave the log and name table");
+        var week = ranges.summary(7, now);
+        check(week.plays() == 2 && week.songs() == 1 && week.topArtist().equals("W") && week.topArtistPlays() == 2, "1 week range");
+        check(ranges.summary(365, now).plays() == 3 && ranges.summary(0, now).plays() == 4, "1 year and all-time ranges");
+
+        ranges.addRecent(song("Week", "W", 1), now);
+        PlayerStats loaded = PlayerStats.load(p.save(), t0 + day);
+        check(loaded.summary(0, t0 + day).equals(p.summary(0, t0 + day)) && loaded.summary(7, t0 + day).equals(p.summary(7, t0 + day)), "stats survive save and load");
+        check(java.util.List.copyOf(loaded.recent).equals(java.util.List.copyOf(p.recent)) && !p.recent.isEmpty() && loaded.dailyMs.equals(p.dailyMs), "recent songs and daily time survive save and load");
+        var broken = ranges.save();
+        broken.put("logArtists", new net.minecraft.nbt.ListTag());
+        check(PlayerStats.load(broken, now).summary(7, now).plays() == 0, "bad artist indexes are dropped, not crashed on");
+        packetCheck(ranges, now);
+        screenCheck();
+    }
+    private static void screenCheck() {
+        check(dev.listeningtags.client.StatsScreen.duration(45_150_000).equals("12h 32m") && dev.listeningtags.client.StatsScreen.duration(11_100_000).equals("3h 05m")
+                && dev.listeningtags.client.StatsScreen.duration(2_880_000).equals("48m"), "listening time format");
+        check(dev.listeningtags.client.StatsScreen.count(1, "play").equals("1 play") && dev.listeningtags.client.StatsScreen.count(2, "play").equals("2 plays"), "plural");
+        check(dev.listeningtags.client.StatsScreen.ago(30_000).equals("just now") && dev.listeningtags.client.StatsScreen.ago(120_000).equals("2 min ago")
+                && dev.listeningtags.client.StatsScreen.ago(7_200_000).equals("2 h ago") && dev.listeningtags.client.StatsScreen.ago(3 * 86_400_000L).equals("3 d ago"), "time ago format");
+        var a = new StatsPackets.Entry(java.util.UUID.randomUUID(), "Offline big", 9_000, 5, 2, "X", 5, false);
+        var b = new StatsPackets.Entry(java.util.UUID.randomUUID(), "Online small", 1_000, 9, 9, "Y", 1, true);
+        var c = new StatsPackets.Entry(java.util.UUID.randomUUID(), "Online mid", 5_000, 1, 1, "Z", 9, true);
+        var all = java.util.List.of(a, b, c);
+        check(dev.listeningtags.client.StatsScreen.order(all, false, 0).equals(java.util.List.of(c, b, a)), "players tab: online first, then listening time");
+        check(dev.listeningtags.client.StatsScreen.order(all, true, 0).equals(java.util.List.of(a, c, b)), "leaderboard by listening time");
+        check(dev.listeningtags.client.StatsScreen.order(all, true, 1).equals(java.util.List.of(b, a, c)), "leaderboard by different songs");
+        check(dev.listeningtags.client.StatsScreen.order(all, true, 2).equals(java.util.List.of(c, a, b)), "leaderboard by top artist plays");
+    }
+    private static <T> T roundTrip(net.minecraft.network.codec.StreamCodec<net.minecraft.network.RegistryFriendlyByteBuf, T> codec, T packet) {
+        var buf = new net.minecraft.network.RegistryFriendlyByteBuf(io.netty.buffer.Unpooled.buffer(), net.minecraft.core.RegistryAccess.EMPTY);
+        try { codec.encode(buf, packet); T copy = codec.decode(buf); check(buf.readableBytes() == 0, "whole packet read"); return copy; } finally { buf.release(); }
+    }
+    private static void packetCheck(PlayerStats ranges, long now) {
+        var id = java.util.UUID.randomUUID();
+        var summaryRequest = StatsPackets.Request.summary(30);
+        check(roundTrip(StatsPackets.Request.CODEC, summaryRequest).equals(summaryRequest), "summary request round trip");
+        var historyRequest = StatsPackets.Request.history(id);
+        check(roundTrip(StatsPackets.Request.CODEC, historyRequest).equals(historyRequest), "history request round trip");
+
+        Stats stats = new Stats();
+        stats.players.put(id, ranges);
+        ranges.name = "Hoosps";
+        stats.of(java.util.UUID.randomUUID(), "Idle");
+        var entries = stats.summary(7, now, player -> player.equals(id));
+        check(entries.size() == 1 && entries.get(0).name().equals("Hoosps") && entries.get(0).online() && entries.get(0).plays() == 2,
+                "summary lists only players who listened in the range");
+        var summary = new StatsPackets.Summary(7, entries);
+        check(roundTrip(StatsPackets.Summary.CODEC, summary).equals(summary), "summary round trip");
+
+        var history = new StatsPackets.History(id, stats.history(id));
+        check(history.songs().size() == 1 && roundTrip(StatsPackets.History.CODEC, history).equals(history), "history round trip");
+        var unsafe = new StatsPackets.History(id, java.util.List.of(new PlayerStats.Recent("T", "A", "https://evil.test/x.png", 1)));
+        check(roundTrip(StatsPackets.History.CODEC, unsafe).songs().get(0).artwork().isEmpty(), "history artwork limited to music CDNs");
+        check(stats.history(java.util.UUID.randomUUID()).isEmpty(), "unknown player has no history");
+        roundTrip(StatsPackets.Changed.CODEC, StatsPackets.Changed.INSTANCE);
+
+        var buf = new net.minecraft.network.RegistryFriendlyByteBuf(io.netty.buffer.Unpooled.buffer(), net.minecraft.core.RegistryAccess.EMPTY);
+        buf.writeVarInt(7).writeVarInt(StatsPackets.MAX_PLAYERS + 1);
+        boolean rejected = false;
+        try { StatsPackets.Summary.CODEC.decode(buf); } catch (IllegalArgumentException expected) { rejected = true; } finally { buf.release(); }
+        check(rejected, "oversized summary rejected");
+    }
+    private static void transitionCheck(Track track) {
+        CardTransition state = new CardTransition();
+        state.update(track, 1000);
+        check(state.entranceOffset(0) == 56 && state.entranceOffset(0.5f) == 28 && state.entranceOffset(1) == 0, "slide up from below when playback begins");
+        check(state.amount(1000, false) == 0 && state.amount(1200, true) == 0, "wait for album art");
+        check(Math.abs(state.amount(1600, true) - 0.5f) < 0.001, "smooth fade midpoint");
+        state.update(new Track(track.title(),track.artist(),track.artwork(),track.service(),50000,track.duration()), 1700);
+        check(state.amount(2000, true) == 1, "heartbeat does not restart animation");
+        Track next = new Track("Next song","Next artist","","Last.fm",-1,0);
+        state.update(next, 3000);
+        state.amount(3000,true);
+        check(state.entranceOffset(0.5f) == 0, "song changes keep the card anchored");
+        check(state.previous.title().equals(track.title()) && Math.abs(state.amount(3400,true)-0.5f)<0.001,"preserve outgoing song for crossfade");
+        state.update(Track.EMPTY,4000);
+        check(state.visible(4400) && !state.visible(4800),"fade out then remove idle card");
+        CardTransition slow = new CardTransition(); slow.update(track,1000);
+        check(slow.amount(2600,false)==0 && slow.amount(3400,false)==1,"bounded artwork wait");
+    }
+    private static void progressCheck(Track track) {
+        CardTransition state = new CardTransition();
+        state.update(track, 1000);
+        state.update(track, 4000);
+        state.update(track, 7000);
+        check(state.positionAt(7500) == track.progress() + 6500, "duplicate polls do not rewind playback");
+        check(state.received == 7000, "duplicate polls still refresh activity");
+        Track delayed = new Track(track.title(), track.artist(), track.artwork(), track.service(), track.progress() + 2000, track.duration());
+        state.update(delayed, 10000);
+        check(state.positionAt(10500) == track.progress() + 9500, "late samples do not rewind playback");
+        Track seek = new Track(track.title(), track.artist(), track.artwork(), track.service(), 12000, track.duration());
+        state.update(seek, 13000);
+        check(state.positionAt(13500) == 12500, "a backwards seek resets the position");
+        check(state.positionAt(500000) == track.duration(), "timer stops at the end of the song");
+        state.update(Track.EMPTY, 14000);
+        check(state.positionAt(14500) == -1 && state.previousPositionAt(14500) == 13500, "outgoing song keeps its clock during the fade");
+    }
+    private static void clipCheck() {
+        float[][] result = new float[4][4];
+        var sink = new com.mojang.blaze3d.vertex.VertexConsumer() {
+            int index = -1;
+            public com.mojang.blaze3d.vertex.VertexConsumer addVertex(float x,float y,float z) { result[++index][0]=x; result[index][1]=y; return this; }
+            public com.mojang.blaze3d.vertex.VertexConsumer setUv(float u,float v) { result[index][2]=u;result[index][3]=v;return this; }
+            public com.mojang.blaze3d.vertex.VertexConsumer setColor(int r,int g,int b,int a) { return this; }
+            public com.mojang.blaze3d.vertex.VertexConsumer setUv1(int u,int v) { return this; }
+            public com.mojang.blaze3d.vertex.VertexConsumer setUv2(int u,int v) { return this; }
+            public com.mojang.blaze3d.vertex.VertexConsumer setNormal(float x,float y,float z) { return this; }
+        };
+        var clip = new ClippedText(sink,new org.joml.Matrix4f().translate(100,0,0),0,10);
+        clip.addVertex(-5,0,0).setColor(-1).setUv(0,0).setLight(0);
+        clip.addVertex(-5,9,0).setColor(-1).setUv(0,1).setLight(0);
+        clip.addVertex(15,9,0).setColor(-1).setUv(1,1).setLight(0);
+        clip.addVertex(15,0,0).setColor(-1).setUv(1,0).setLight(0);
+        check(result[0][0]==100 && result[2][0]==110,"glyph clipped before world transform");
+        check(result[0][2]==0.25f && result[2][2]==0.75f,"clipped glyph UVs retain font texture");
+    }
+}
