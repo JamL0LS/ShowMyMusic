@@ -62,7 +62,7 @@ Fabric: Minecraft 1.21.2 to 26.3. Fabric builds need Fabric API, and Mod Menu is
 
 NeoForge: Minecraft 1.21.1 to 26.3.
 
-Each Minecraft version has its own jar, named like `show-my-music-fabric-1.21.4-1.4.5.jar`. Use the one that matches your game and loader. On a server, players without the mod can still join.
+Each Minecraft version has its own jar, named like `show-my-music-fabric-1.21.4-1.4.6.jar`. Use the one that matches your game and loader. On a server, players without the mod can still join.
 
 ## Getting started
 
