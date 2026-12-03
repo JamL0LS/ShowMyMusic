@@ -224,7 +224,7 @@ public final class ClientMod {
     private static void debugTick(Minecraft mc, long now) {
         if (mc.player == null) {
             debugJoinedAt = -1;
-            // Make a fresh world from the title screen, then press its Create button.
+            // Make a fresh superflat world from the title screen, then press its Create button.
             if (mc.screen instanceof net.minecraft.client.gui.screens.TitleScreen && !debugWorldRequested) {
                 debugWorldRequested = true;
                 var title = mc.screen;
@@ -234,6 +234,11 @@ public final class ClientMod {
                 net.minecraft.client.gui.screens.worldselection.CreateWorldScreen.openFresh(mc, title);
                 //#endif
             } else if (mc.screen instanceof net.minecraft.client.gui.screens.worldselection.CreateWorldScreen screen) {
+                // Superflat: open sky and no trees in the way of the camera.
+                var ui = screen.getUiState();
+                for (var type : ui.getNormalPresetList()) {
+                    if (type.preset().is(net.minecraft.world.level.levelgen.presets.WorldPresets.FLAT)) ui.setWorldType(type);
+                }
                 for (var child : screen.children()) {
                     if (child instanceof net.minecraft.client.gui.components.Button button
                             && button.getMessage().getString().equals("Create New World")) ClientCompat.press(button);

@@ -294,17 +294,21 @@ public final class MusicCardRenderer {
 
         /**
          * The card's layers don't write depth, and from 26.2 they're drawn before clouds and translucent mobs, which
-         * then cover them. A nearly invisible plate inside the card's outline writes depth first, so whatever is behind
+         * then cover them. A nearly invisible plate in the card's exact outline writes depth first, so whatever is behind
          * the card stays behind it. It uses normal depth testing, so blocks in front still hide the plate.
          */
         void depthPlate() {
+            // Three rectangles make the stepped corners, matching panel()'s cornerInset for overhead cards.
             // 0.12 alpha: just over the text shader's discard cutoff, so it still writes depth.
             collector.order(order++).submitCustomGeometry(IDENTITY, net.minecraft.client.renderer.rendertype.RenderTypes.text(CardAssets.white()),
                     (pose, out) -> {
-                        vertex(out, matrix, BEVEL, BEVEL, 0, 0, 0.12f, 0, 0);
-                        vertex(out, matrix, BEVEL, HEIGHT - BEVEL, 0, 0, 0.12f, 0, 1);
-                        vertex(out, matrix, WIDTH - BEVEL, HEIGHT - BEVEL, 0, 0, 0.12f, 1, 1);
-                        vertex(out, matrix, WIDTH - BEVEL, BEVEL, 0, 0, 0.12f, 1, 0);
+                        for (int step = 0; step <= 2; step++) {
+                            float x0 = (2 - step) * BEVEL, y0 = step * BEVEL;
+                            vertex(out, matrix, x0, y0, 0, 0, 0.12f, 0, 0);
+                            vertex(out, matrix, x0, HEIGHT - y0, 0, 0, 0.12f, 0, 1);
+                            vertex(out, matrix, WIDTH - x0, HEIGHT - y0, 0, 0, 0.12f, 1, 1);
+                            vertex(out, matrix, WIDTH - x0, y0, 0, 0, 0.12f, 1, 0);
+                        }
                     });
         }
     }
