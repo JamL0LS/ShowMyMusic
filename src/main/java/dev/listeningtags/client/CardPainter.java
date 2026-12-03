@@ -15,12 +15,20 @@ public final class CardPainter {
     private static final long POPUP_HOLD_MS = 10_000;
     private static final double SCROLL_SPEED = 30, SCROLL_PAUSE_S = 1.5;
 
-    /** The most common color in the image, after rounding each channel to 5 bits. */
+    private static final int HUES = 24, MIN_CHROMA = 48, MIN_COLORFUL_PERCENT = 15;
+
+    /**
+     * The cover's main color. Colorful pixels are grouped by hue (each group with its neighbours, so a color sitting
+     * on a group boundary isn't split), and if at least 15% of the cover is colorful the biggest group wins, averaged.
+     * Without this, a flat black, white or grey background beats a colorful subject that spreads over many shades.
+     * Mostly grey covers fall back to their most common shade, after rounding each channel to 5 bits.
+     */
     public static int dominant(BufferedImage image) {
         if (image == null) return FALLBACK;
-        int[] counts = new int[1 << 15];
+        int[] counts = new int[1 << 15], hueCounts = new int[HUES];
         long[] reds = new long[1 << 15], greens = new long[1 << 15], blues = new long[1 << 15];
-        int best = 0;
+        long[] hueReds = new long[HUES], hueGreens = new long[HUES], hueBlues = new long[HUES];
+        int best = 0, total = 0, colorful = 0;
 
         // Every other pixel is plenty for a 104x104 cover.
         for (int y = 0; y < image.getHeight(); y += 2) {
@@ -28,6 +36,16 @@ public final class CardPainter {
                 int pixel = image.getRGB(x, y);
                 if ((pixel >>> 24) < 128) continue; // skip mostly transparent pixels
                 int r = (pixel >> 16) & 255, g = (pixel >> 8) & 255, b = pixel & 255;
+                total++;
+                int max = Math.max(r, Math.max(g, b)), chroma = max - Math.min(r, Math.min(g, b));
+                if (chroma >= MIN_CHROMA) {
+                    int hue = hue(r, g, b, max, chroma) * HUES / 360;
+                    colorful++;
+                    hueCounts[hue]++;
+                    hueReds[hue] += r;
+                    hueGreens[hue] += g;
+                    hueBlues[hue] += b;
+                }
                 int bucket = ((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3);
                 counts[bucket]++;
                 reds[bucket] += r;
@@ -36,9 +54,35 @@ public final class CardPainter {
                 if (counts[bucket] > counts[best]) best = bucket;
             }
         }
+        if (total == 0) return FALLBACK;
+
+        if (colorful * 100 >= total * MIN_COLORFUL_PERCENT) {
+            int bestHue = 0, bestScore = -1;
+            for (int i = 0; i < HUES; i++) {
+                int score = hueCounts[(i + HUES - 1) % HUES] + hueCounts[i] + hueCounts[(i + 1) % HUES];
+                if (score > bestScore) {
+                    bestScore = score;
+                    bestHue = i;
+                }
+            }
+            long n = 0, r = 0, g = 0, b = 0;
+            for (int i = bestHue - 1; i <= bestHue + 1; i++) {
+                int h = (i + HUES) % HUES;
+                n += hueCounts[h];
+                r += hueReds[h];
+                g += hueGreens[h];
+                b += hueBlues[h];
+            }
+            return rgb((int) (r / n), (int) (g / n), (int) (b / n));
+        }
         int n = counts[best];
-        if (n == 0) return FALLBACK;
         return rgb((int) (reds[best] / n), (int) (greens[best] / n), (int) (blues[best] / n));
+    }
+
+    /** Hue in degrees, 0..359. */
+    private static int hue(int r, int g, int b, int max, int chroma) {
+        double h = max == r ? (g - b) / (double) chroma : max == g ? 2 + (b - r) / (double) chroma : 4 + (r - g) / (double) chroma;
+        return (int) ((h * 60 + 360) % 360);
     }
 
     /** Darkens a color until white text on top of it stays readable. */

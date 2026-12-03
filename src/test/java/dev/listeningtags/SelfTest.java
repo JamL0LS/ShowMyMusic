@@ -46,6 +46,14 @@ public final class SelfTest {
         BufferedImage cover = new BufferedImage(104,104,BufferedImage.TYPE_INT_ARGB);
         Graphics2D g = cover.createGraphics(); g.setColor(new Color(190,25,65)); g.fillRect(0,0,104,104); g.setColor(Color.WHITE); g.fillRect(0,0,20,20); g.dispose();
         check(CardPainter.dominant(cover) == 0xbe1941, "dominant color is modal, not average");
+        // A dark background covering 70% of the cover, with a blue subject in many shades: the card should be blue.
+        BufferedImage moody = new BufferedImage(104,104,BufferedImage.TYPE_INT_ARGB);
+        for (int y = 0; y < 104; y++) for (int x = 0; x < 104; x++) moody.setRGB(x, y, x < 73 ? 0xff1c1c1c : 0xff000000 | (20 + y / 4) << 16 | (60 + y) << 8 | (200 + y / 3));
+        int moodyColor = CardPainter.dominant(moody);
+        check((moodyColor & 255) > 150 && (moodyColor >> 16 & 255) < 80, "colorful subject beats a flat dark background");
+        BufferedImage grey = new BufferedImage(104,104,BufferedImage.TYPE_INT_ARGB);
+        for (int y = 0; y < 104; y++) for (int x = 0; x < 104; x++) grey.setRGB(x, y, x < 95 ? 0xff808080 : 0xffff0000);
+        check(CardPainter.dominant(grey) == 0x808080, "mostly grey cover stays grey");
         check(CardPainter.mix(0xff0000, 0x0000ff, 0.5f) == 0x800080, "background color interpolation");
         check(CardPainter.gradient(0, 0) == 0 && CardPainter.gradient(1, 1) == 1, "gradient endpoints");
         check(CardPainter.gradient(0.5f, 0) > CardPainter.gradient(0.5f, 1), "soft color sweep");

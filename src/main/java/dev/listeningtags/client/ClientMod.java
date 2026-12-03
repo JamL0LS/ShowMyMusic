@@ -64,6 +64,8 @@ public final class ClientMod {
     private static long generation;
     private static boolean pollInFlight;
     private static int failures;
+    /** Polls in a row that found nothing playing while our card still showed a song. */
+    private static int emptyPolls;
     private static boolean openRequested, openStatsRequested;
 
     // First-person popup state.
@@ -126,6 +128,7 @@ public final class ClientMod {
 
     public static void onLeave() {
         generation++;
+        emptyPolls = 0;
         nextPoll = 0;
         failures = 0;
         clearPopup();
@@ -141,6 +144,7 @@ public final class ClientMod {
     /** Called after settings are saved: drops the current card and polls again shortly. */
     public static void changed() {
         generation++;
+        emptyPolls = 0;
         nextPoll = System.currentTimeMillis() + 1100;
         failures = 0;
         publish(Track.EMPTY);
@@ -288,6 +292,10 @@ public final class ClientMod {
         if (!finishPoll(token)) return;
         failures = 0;
         nextPoll = System.currentTimeMillis() + MusicApi.pollInterval(service);
+        // Services report nothing playing for a moment between songs. Clearing the card then would fade it out and the
+        // next song back in from nothing, so wait for a second empty answer and let a song change crossfade instead.
+        if (track.active()) emptyPolls = 0;
+        else if (ownCard() != null && ++emptyPolls < 2) return;
         status = track.active()
                 ? "Playing: " + track.title() + " — " + track.artist()
                 : "Nothing playing right now. If you are listening, check your profile's privacy settings.";
