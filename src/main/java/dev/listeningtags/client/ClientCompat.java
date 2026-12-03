@@ -8,7 +8,6 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.resources.ResourceLocation;
 import org.joml.Quaternionf;
-import org.lwjgl.glfw.GLFW;
 
 /** Client calls whose shape changes between Minecraft versions. */
 final class ClientCompat {
@@ -22,9 +21,9 @@ final class ClientCompat {
     /** A key binding in the "Show My Music" category with no key assigned. */
     static KeyMapping unboundKey(String name) {
         //#if MC >= 1.21.9
-        return new KeyMapping(name, InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_UNKNOWN, CATEGORY);
+        return new KeyMapping(name, InputConstants.Type.KEYSYM, InputConstants.UNKNOWN.getValue(), CATEGORY);
         //#else
-        return new KeyMapping(name, InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_UNKNOWN, "key.categories.listeningtags");
+        return new KeyMapping(name, InputConstants.Type.KEYSYM, InputConstants.UNKNOWN.getValue(), "key.categories.listeningtags");
         //#endif
     }
 
@@ -69,7 +68,7 @@ final class ClientCompat {
     /** Presses a button as if clicked. Only used by the automated launch test. */
     static void press(net.minecraft.client.gui.components.Button button) {
         //#if MC >= 1.21.9
-        button.onPress(new net.minecraft.client.input.KeyEvent(GLFW.GLFW_KEY_ENTER, 0, 0));
+        button.onPress(new net.minecraft.client.input.KeyEvent(InputConstants.KEY_RETURN, 0, 0));
         //#else
         button.onPress();
         //#endif
@@ -83,11 +82,13 @@ final class ClientCompat {
         //#endif
     }
 
+    //#if MC < 26.2
     /** One line of see-through, full-bright text at (x, 0), sent to {@code buffers}. */
     static void drawText(net.minecraft.client.gui.Font font, String value, float x, int argb, net.minecraft.client.renderer.MultiBufferSource buffers) {
         font.drawInBatch(value, x, 0, argb, false, new org.joml.Matrix4f(), buffers, net.minecraft.client.gui.Font.DisplayMode.SEE_THROUGH,
                 0, net.minecraft.client.renderer.LightTexture.FULL_BRIGHT);
     }
+    //#endif
 
     static net.minecraft.world.phys.Vec3 cameraPosition(net.minecraft.client.Camera camera) {
         //#if MC >= 1.21.11

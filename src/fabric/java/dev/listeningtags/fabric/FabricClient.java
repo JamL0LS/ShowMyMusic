@@ -45,7 +45,14 @@ public final class FabricClient implements ClientModInitializer {
 
         // From 1.21.9 Fabric API's last world event runs before clouds and weather, which then cover the cards, so
         // LevelRendererMixin hooks the end of the level render instead.
-        //#if MC < 1.21.9
+        // 26.2 dropped immediate drawing, so cards are submitted with the rest of the level there.
+        //#if MC >= 26.2
+        net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents.COLLECT_SUBMITS.register(context -> {
+            dev.listeningtags.client.MusicCardRenderer.collector = context.submitNodeCollector();
+            ClientMod.renderWorld();
+            dev.listeningtags.client.MusicCardRenderer.collector = null;
+        });
+        //#elseif MC < 1.21.9
         net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents.LAST.register(context -> ClientMod.renderWorld(
                 context.camera().getPosition(), context.camera().getEntity(),
                 context.tickCounter().getGameTimeDeltaPartialTick(true), context.positionMatrix()));

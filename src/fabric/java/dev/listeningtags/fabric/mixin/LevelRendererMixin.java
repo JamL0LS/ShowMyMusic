@@ -1,4 +1,4 @@
-//#if MC >= 1.21.9
+//#if MC >= 1.21.9 && MC < 26.2
 package dev.listeningtags.fabric.mixin;
 
 import dev.listeningtags.client.ClientMod;

@@ -13,7 +13,9 @@ import java.util.Map;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.renderer.LightTexture;
+//#if MC < 26.2
 import net.minecraft.client.renderer.MultiBufferSource;
+    //#endif
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.resources.ResourceLocation;
 import org.joml.Matrix4f;
@@ -23,7 +25,14 @@ import org.joml.Matrix4f;
  * then the title, artist and progress bar. Layers are drawn in order, without depth testing.
  */
 public final class MusicCardRenderer {
+    //#if MC >= 26.2
+    /** Where world cards are submitted this frame; set by the loader's level render hook. */
+    public static net.minecraft.client.renderer.SubmitNodeCollector collector;
+    /** Submission order within the frame, so later layers draw on top. */
+    private static int order;
+    //#else
     private static final MultiBufferSource.BufferSource BUFFERS = MultiBufferSource.immediate(new ByteBufferBuilder(32768));
+    //#endif
     private static final int WHITE = 0xffffff;
     private static final float INVISIBLE = 0.02f;
     private static final float TEXT_LEFT = 136, TEXT_WIDTH = 322;
@@ -37,11 +46,18 @@ public final class MusicCardRenderer {
         // Overhead cards are centered horizontally and sit just above the name tag.
         float t = state.amount(now, CardAssets.get(state.current.artwork()).ready());
         Matrix4f matrix = new Matrix4f(pose).translate(-WIDTH / 2f, -HEIGHT + state.entranceOffset(t), 0);
+        //#if MC >= 26.2
+        drawTransition(state, new SubmitCanvas(matrix), now, true);
+        //#else
         drawTransition(state, new BufferCanvas(matrix), now, true);
+        //#endif
     }
 
     /** Sets up the GPU state for drawing cards in the world, after the level has rendered. */
     static void beginWorld(Matrix4f modelViewMatrix) {
+        //#if MC >= 26.2
+        order = 0; // submitted geometry gets the camera rotation from the level renderer
+        //#else
         var modelView = com.mojang.blaze3d.systems.RenderSystem.getModelViewStack();
         modelView.pushMatrix().mul(modelViewMatrix);
         //#if MC < 1.21.2
@@ -50,12 +66,15 @@ public final class MusicCardRenderer {
         //#if MC < 1.21.5
         com.mojang.blaze3d.systems.RenderSystem.disableDepthTest();
         //#endif
+        //#endif
     }
 
     static void endWorld() {
+        //#if MC < 26.2
         com.mojang.blaze3d.systems.RenderSystem.getModelViewStack().popMatrix();
         //#if MC < 1.21.2
         com.mojang.blaze3d.systems.RenderSystem.applyModelViewMatrix();
+        //#endif
         //#endif
     }
 
@@ -223,7 +242,57 @@ public final class MusicCardRenderer {
         void finish();
     }
 
-    /** Draws into the shared vertex buffers through a pose matrix. Used for cards in the world on every version. */
+    private static void vertex(VertexConsumer out, Matrix4f matrix, float x, float y, float z, int rgb, float alpha, float u, float v) {
+        int a = Math.clamp(Math.round(alpha * 255), 0, 255);
+        out.addVertex(matrix, x, y, z)
+                .setColor(CardPainter.red(rgb), CardPainter.green(rgb), CardPainter.blue(rgb), a)
+                .setUv(u, v)
+                .setLight(LightTexture.FULL_BRIGHT);
+    }
+
+    //#if MC >= 26.2
+    /** Submits the card's quads and glyphs to the level renderer, in order. Used for world cards from 26.2. */
+    static final class SubmitCanvas implements CardCanvas {
+        private static final com.mojang.blaze3d.vertex.PoseStack IDENTITY = new com.mojang.blaze3d.vertex.PoseStack();
+        private final Matrix4f matrix;
+
+        SubmitCanvas(Matrix4f matrix) {
+            this.matrix = matrix;
+        }
+
+        @Override
+        public void quad(ResourceLocation texture, float x0, float y0, float x1, float y1, float z, int leftColor, int rightColor, float alpha) {
+            if (alpha < INVISIBLE || x1 <= x0) return;
+            collector.order(order++).submitCustomGeometry(IDENTITY, ClientCompat.cardLayer(texture == null ? CardAssets.white() : texture),
+                    (pose, out) -> {
+                        vertex(out, matrix, x0, y0, z, leftColor, alpha, 0, 0);
+                        vertex(out, matrix, x0, y1, z, leftColor, alpha, 0, 1);
+                        vertex(out, matrix, x1, y1, z, rightColor, alpha, 1, 1);
+                        vertex(out, matrix, x1, y0, z, rightColor, alpha, 1, 0);
+                    });
+        }
+
+        @Override
+        public void text(Font font, String value, float x, float y, float scale, float width, float offset, int argb) {
+            Matrix4f textMatrix = new Matrix4f(matrix).translate(x, y, 0.05f).scale(scale, scale, 1);
+            float available = width / scale;
+            var layer = collector.order(order++);
+            font.prepareText(value, -offset, 0, argb, false, 0).visit(new Font.GlyphVisitor() {
+                @Override
+                public void acceptGlyph(net.minecraft.client.gui.font.TextRenderable.Styled glyph) {
+                    // Glyphs go through ClippedText so letters scrolling past the edge get cut off cleanly.
+                    layer.submitCustomGeometry(IDENTITY, glyph.renderType(Font.DisplayMode.SEE_THROUGH), (pose, out) ->
+                            glyph.render(new Matrix4f(), new ClippedText(out, textMatrix, 0, available), LightTexture.FULL_BRIGHT, false));
+                }
+            });
+        }
+
+        @Override
+        public void finish() {}
+    }
+    //#else
+
+    /** Draws into the shared vertex buffers through a pose matrix. Used for cards in the world before 26.2. */
     static final class BufferCanvas implements CardCanvas {
         private final Matrix4f matrix;
 
@@ -242,11 +311,7 @@ public final class MusicCardRenderer {
         }
 
         private void vertex(VertexConsumer out, float x, float y, float z, int rgb, float alpha, float u, float v) {
-            int a = Math.clamp(Math.round(alpha * 255), 0, 255);
-            out.addVertex(matrix, x, y, z)
-                    .setColor(CardPainter.red(rgb), CardPainter.green(rgb), CardPainter.blue(rgb), a)
-                    .setUv(u, v)
-                    .setLight(LightTexture.FULL_BRIGHT);
+            MusicCardRenderer.vertex(out, matrix, x, y, z, rgb, alpha, u, v);
         }
 
         @Override
@@ -266,4 +331,5 @@ public final class MusicCardRenderer {
             BUFFERS.endBatch();
         }
     }
+    //#endif
 }

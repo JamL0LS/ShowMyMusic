@@ -3,7 +3,7 @@ package dev.listeningtags.client;
 import dev.listeningtags.Track;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
-import org.lwjgl.glfw.GLFW;
+import com.mojang.blaze3d.platform.InputConstants;
 
 /**
  * "Adjust Popup Position": hides the settings and shows the real popup over the game, so it can be dragged up or
@@ -109,8 +109,8 @@ final class PopupPositionScreen extends ModScreen {
 
     @Override
     protected boolean onKey(int keyCode) {
-        if (keyCode == GLFW.GLFW_KEY_UP) nudge(-KEY_STEP);
-        else if (keyCode == GLFW.GLFW_KEY_DOWN) nudge(KEY_STEP);
+        if (keyCode == InputConstants.KEY_UP) nudge(-KEY_STEP);
+        else if (keyCode == InputConstants.KEY_DOWN) nudge(KEY_STEP);
         else return false;
         return true;
     }

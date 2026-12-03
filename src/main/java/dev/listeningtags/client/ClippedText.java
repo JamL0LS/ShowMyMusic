@@ -71,6 +71,13 @@ public final class ClippedText implements VertexConsumer {
     }
     //#endif
 
+    //#if MC >= 26.3
+    @Override
+    public VertexConsumer setUv3(float u, float v) {
+        return this;
+    }
+    //#endif
+
     @Override
     public VertexConsumer setNormal(float x, float y, float z) {
         return this;

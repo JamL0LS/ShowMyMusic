@@ -312,6 +312,9 @@ public final class SelfTest {
             public com.mojang.blaze3d.vertex.VertexConsumer setColor(int argb) { return this; }
             public com.mojang.blaze3d.vertex.VertexConsumer setLineWidth(float width) { return this; }
             //#endif
+            //#if MC >= 26.3
+            public com.mojang.blaze3d.vertex.VertexConsumer setUv3(float u, float v) { return this; }
+            //#endif
         };
         var clip = new ClippedText(sink,new org.joml.Matrix4f().translate(100,0,0),0,10);
         clip.addVertex(-5,0,0).setColor(-1).setUv(0,0).setLight(0);

@@ -16,7 +16,12 @@ public final class Stats extends SavedData {
 
     //#if MC >= 1.21.5
     private static final net.minecraft.world.level.saveddata.SavedDataType<Stats> TYPE = new net.minecraft.world.level.saveddata.SavedDataType<>(
-            "listeningtags_stats", Stats::new, CompoundTag.CODEC.xmap(Stats::load, stats -> stats.write(new CompoundTag())), null);
+            //#if MC >= 26.1
+            Compat.id("stats"), // shortcut: 26.1 keeps saved data per namespace (data/listeningtags/stats.dat); stats from older worlds aren't carried over
+            //#else
+            "listeningtags_stats",
+            //#endif
+            Stats::new, CompoundTag.CODEC.xmap(Stats::load, stats -> stats.write(new CompoundTag())), null);
     //#endif
 
     public static Stats get(MinecraftServer server) {

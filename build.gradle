@@ -51,7 +51,7 @@ static String preprocess(String text, String mc, String loader, Map<String, Stri
         if (m.matches()) {
             String kind = m.group(1), cond = m.group(2), where = "$file:$lineNo"
             if (kind == 'if') {
-                stack.push([active, false])
+                stack.add([active, false])
                 boolean hit = active && evalCondition(cond, mc, loader, where)
                 stack.last()[1] = hit
                 active = hit
@@ -60,7 +60,7 @@ static String preprocess(String text, String mc, String loader, Map<String, Stri
                 def frame = stack.last()
                 if (kind == 'endif') {
                     active = frame[0]
-                    stack.pop()
+                    stack.remove(stack.size() - 1)
                 } else if (frame[1]) {
                     active = false
                 } else {
@@ -110,7 +110,38 @@ subprojects { p ->
         swaps['net.minecraft.client.renderer.RenderType'] = 'net.minecraft.client.renderer.rendertype.RenderType'
         swaps['net.minecraft.Util'] = 'net.minecraft.util.Util'
     }
-    String mixins = compareVersions(mc, '1.21.9') >= 0 && loader == 'fabric' ? '"listeningtags.mixins.json"' : ''
+    if (compareVersions(mc, '26.1') >= 0) {
+        // 26.1 turned GUI rendering into "extraction". Phrase swaps first, before GuiGraphics itself is renamed.
+        swaps['void render(GuiGraphics'] = 'void extractRenderState(GuiGraphics'
+        swaps['void renderBackground(GuiGraphics'] = 'void extractBackground(GuiGraphics'
+        swaps['super.render(graphics'] = 'super.extractRenderState(graphics'
+        swaps['super.renderBackground(graphics'] = 'super.extractBackground(graphics'
+        swaps['GuiGraphics'] = 'GuiGraphicsExtractor'
+        swaps['graphics.drawString'] = 'graphics.text'
+        swaps['graphics.drawCenteredString'] = 'graphics.centeredText'
+        swaps['graphics.drawWordWrap'] = 'graphics.textWithWordWrap'
+        swaps['PlayerFaceRenderer.draw'] = 'PlayerFaceExtractor.extractRenderState'
+        swaps['PlayerFaceRenderer'] = 'PlayerFaceExtractor'
+        swaps['net.minecraft.client.renderer.LightTexture'] = 'net.minecraft.util.LightCoordsUtil'
+        swaps['LightTexture'] = 'LightCoordsUtil'
+        // Fabric API renames.
+        swaps['ClientCommandManager'] = 'ClientCommands'
+        swaps['keybinding.v1.KeyBindingHelper'] = 'keymapping.v1.KeyMappingHelper'
+        swaps['KeyBindingHelper.registerKeyBinding'] = 'KeyMappingHelper.registerKeyMapping'
+        swaps['PayloadTypeRegistry.playC2S'] = 'PayloadTypeRegistry.serverboundPlay'
+        swaps['PayloadTypeRegistry.playS2C'] = 'PayloadTypeRegistry.clientboundPlay'
+    }
+    if (compareVersions(mc, '26.2') >= 0) {
+        // 26.2 moved the open screen and the hidden-HUD flag onto Minecraft.gui.
+        swaps['mc.screen'] = 'mc.gui.screen()'
+        swaps['getInstance().screen'] = 'getInstance().gui.screen()'
+        swaps['mc.setScreen'] = 'mc.gui.setScreen'
+        swaps['minecraft.setScreen'] = 'minecraft.gui.setScreen'
+        swaps['mc.options.hideGui'] = 'mc.gui.hud.isHidden()'
+        swaps['gameRenderer.getMainCamera'] = 'gameRenderer.mainCamera'
+    }
+    if (compareVersions(mc, '26.3') >= 0) swaps['InputConstants.Type.KEYSYM'] = 'InputConstants.Type.KEYBOARD'
+    String mixins = compareVersions(mc, '1.21.9') >= 0 && compareVersions(mc, '26.2') < 0 && loader == 'fabric' ? '"listeningtags.mixins.json"' : ''
 
     def preprocessTask = { String name, List<File> sources ->
         def output = layout.buildDirectory.dir("preprocessed/$name")
