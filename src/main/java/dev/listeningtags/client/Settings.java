@@ -8,7 +8,6 @@ import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
-import net.neoforged.fml.loading.FMLPaths;
 
 /** Client settings, stored as JSON in config/listeningtags.json. */
 public final class Settings {
@@ -92,6 +91,10 @@ public final class Settings {
     }
 
     private static Path file() {
-        return FMLPaths.CONFIGDIR.get().resolve("listeningtags.json");
+        //#if FABRIC
+        return net.fabricmc.loader.api.FabricLoader.getInstance().getConfigDir().resolve("listeningtags.json");
+        //#else
+        return net.neoforged.fml.loading.FMLPaths.CONFIGDIR.get().resolve("listeningtags.json");
+        //#endif
     }
 }

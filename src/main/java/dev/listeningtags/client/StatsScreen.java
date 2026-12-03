@@ -22,7 +22,6 @@ import net.minecraft.client.resources.PlayerSkin;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.network.chat.Component;
 import net.minecraft.sounds.SoundEvents;
-import net.neoforged.neoforge.network.PacketDistributor;
 
 /** /showallmusic: everyone's listening stats on this server, as an expandable player list or a leaderboard. */
 public final class StatsScreen extends ModScreen {
@@ -85,7 +84,7 @@ public final class StatsScreen extends ModScreen {
 
     private boolean available() {
         var connection = minecraft.getConnection();
-        return connection != null && connection.hasChannel(StatsPackets.Request.TYPE);
+        return connection != null && ClientMod.serverHasChannel.test(StatsPackets.Request.TYPE);
     }
 
     @Override
@@ -94,7 +93,7 @@ public final class StatsScreen extends ModScreen {
         long now = System.currentTimeMillis();
         if (players == null && now - summaryAskedAt > RETRY_MS) {
             summaryAskedAt = now;
-            PacketDistributor.sendToServer(StatsPackets.Request.summary(RANGE_DAYS[range]));
+            ClientMod.sendToServer.accept(StatsPackets.Request.summary(RANGE_DAYS[range]));
         }
         if (refreshWanted && now - refreshedAt >= AUTO_REFRESH_GAP_MS) {
             refreshWanted = false;
@@ -102,7 +101,7 @@ public final class StatsScreen extends ModScreen {
         }
         if (expanded != null && !histories.containsKey(expanded) && now - historyAskedAt > RETRY_MS) {
             historyAskedAt = now;
-            PacketDistributor.sendToServer(StatsPackets.Request.history(expanded));
+            ClientMod.sendToServer.accept(StatsPackets.Request.history(expanded));
         }
     }
 
@@ -111,12 +110,12 @@ public final class StatsScreen extends ModScreen {
         if (!available()) return;
         long now = System.currentTimeMillis();
         refreshedAt = summaryAskedAt = now;
-        PacketDistributor.sendToServer(StatsPackets.Request.summary(RANGE_DAYS[range]));
+        ClientMod.sendToServer.accept(StatsPackets.Request.summary(RANGE_DAYS[range]));
         // Keep showing the open player's songs until the new list arrives; other cached lists are reloaded when opened.
         histories.keySet().removeIf(id -> !id.equals(expanded));
         if (expanded != null) {
             historyAskedAt = now;
-            PacketDistributor.sendToServer(StatsPackets.Request.history(expanded));
+            ClientMod.sendToServer.accept(StatsPackets.Request.history(expanded));
         }
     }
 
@@ -278,7 +277,7 @@ public final class StatsScreen extends ModScreen {
         for (Recent song : songs) {
             CardAssets.Art art = CardAssets.get(song.artwork());
             if (art.texture != null) {
-                graphics.blit(art.texture, x, y, 12, 12, 0, 0, CardAssets.ART_SIZE, CardAssets.ART_SIZE, CardAssets.ART_SIZE, CardAssets.ART_SIZE);
+                ClientCompat.blitArt(graphics, art.texture, x, y, 12);
             } else {
                 graphics.fill(x, y, x + 12, y + 12, 0xFF2A2E38);
             }

@@ -1,10 +1,5 @@
 package dev.listeningtags.client;
 
-import static net.minecraft.commands.Commands.literal;
-
-import com.mojang.blaze3d.platform.InputConstants;
-import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.brigadier.Command;
 import dev.listeningtags.ListeningTags;
 import dev.listeningtags.ListeningTags.SongPacket;
 import dev.listeningtags.MusicApi;
@@ -17,6 +12,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.world.entity.Entity;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -27,35 +25,23 @@ import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.multiplayer.ClientLevel;
-import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.scores.Team;
-import net.neoforged.api.distmarker.Dist;
-import net.neoforged.bus.api.IEventBus;
-import net.neoforged.fml.ModContainer;
-import net.neoforged.fml.common.Mod;
-import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
-import net.neoforged.neoforge.client.event.ClientTickEvent;
-import net.neoforged.neoforge.client.event.RegisterClientCommandsEvent;
-import net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent;
-import net.neoforged.neoforge.client.event.RenderGuiEvent;
-import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
-import net.neoforged.neoforge.client.gui.IConfigScreenFactory;
-import net.neoforged.neoforge.common.NeoForge;
-import net.neoforged.neoforge.network.PacketDistributor;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
-import org.lwjgl.glfw.GLFW;
 
 /**
  * Client side: polls the music service, shares the result with the server,
  * and draws cards above players plus the first-person popup.
  */
-@Mod(value = ListeningTags.ID, dist = Dist.CLIENT)
 public final class ClientMod {
+    /** Network hooks, set by the loader entry point. */
+    public static Consumer<CustomPacketPayload> sendToServer = packet -> {};
+    public static Predicate<CustomPacketPayload.Type<?>> serverHasChannel = type -> false;
+
     private static final long MAX_BACKOFF_MS = 120_000;
 
     public static Settings settings = Settings.load();
@@ -65,11 +51,9 @@ public final class ClientMod {
     public static final ExecutorService WORKER = new ThreadPoolExecutor(2, 2, 0, TimeUnit.SECONDS,
             new ArrayBlockingQueue<>(16), daemonThreads("ListeningTags-art"));
     private static final ExecutorService POLLER = Executors.newSingleThreadExecutor(daemonThreads("ListeningTags-poll"));
-    private static final KeyMapping OPEN_SETTINGS = new KeyMapping("key.listeningtags.settings",
-            InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_UNKNOWN, "key.categories.listeningtags");
     // Both keys are unbound by default to keep big modpacks free of key conflicts; players can bind them in Controls.
-    private static final KeyMapping OPEN_STATS = new KeyMapping("key.listeningtags.stats",
-            InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_UNKNOWN, "key.categories.listeningtags");
+    public static final KeyMapping OPEN_SETTINGS = ClientCompat.unboundKey("key.listeningtags.settings");
+    public static final KeyMapping OPEN_STATS = ClientCompat.unboundKey("key.listeningtags.stats");
 
     /** Card state for every player we know about, including ourselves. */
     private static final Map<UUID, CardTransition> TRACKS = new HashMap<>();
@@ -86,25 +70,23 @@ public final class ClientMod {
     private static long popupStartedAt = -1;
     private static boolean popupCrossfade;
 
+    // Test hook for automated launch checks: -Dshowmymusic.debugSong=true plays a sample song without a music account
+    // and switches to third person after 20 seconds in a world, so both the popup and the overhead card get drawn.
+    private static final boolean DEBUG_SONG = Boolean.getBoolean("showmymusic.debugSong");
+    private static long debugJoinedAt = -1;
+
     private record VisibleCard(CardTransition state, Matrix4f pose, Vec3 center) {}
 
-    public ClientMod(IEventBus bus, ModContainer container) {
-        bus.addListener((RegisterKeyMappingsEvent event) -> {
-            event.register(OPEN_SETTINGS);
-            event.register(OPEN_STATS);
-        });
-        container.registerExtensionPoint(IConfigScreenFactory.class, (mod, parent) -> new ConfigScreen(parent));
+    /** Called once by the loader entry point, which also registers the keys, commands and events. */
+    public static void init() {
         ListeningTags.clientReceiver = ClientMod::onSongPacket;
         ListeningTags.clientStatsSummary = packet -> { if (Minecraft.getInstance().screen instanceof StatsScreen screen) screen.onSummary(packet); };
         ListeningTags.clientStatsHistory = packet -> { if (Minecraft.getInstance().screen instanceof StatsScreen screen) screen.onHistory(packet); };
         ListeningTags.clientStatsChanged = () -> { if (Minecraft.getInstance().screen instanceof StatsScreen screen) screen.onStatsChanged(); };
+    }
 
-        NeoForge.EVENT_BUS.addListener(this::onTick);
-        NeoForge.EVENT_BUS.addListener(this::renderCards);
-        NeoForge.EVENT_BUS.addListener(this::renderPopup);
-        NeoForge.EVENT_BUS.addListener(this::onLogin);
-        NeoForge.EVENT_BUS.addListener(this::onLogout);
-        NeoForge.EVENT_BUS.addListener(this::registerCommands);
+    public static net.minecraft.client.gui.screens.Screen settingsScreen(net.minecraft.client.gui.screens.Screen parent) {
+        return new ConfigScreen(parent);
     }
 
     private static ThreadFactory daemonThreads(String name) {
@@ -126,25 +108,23 @@ public final class ClientMod {
         cardFor(packet.player()).update(packet.track().sanitized(), System.currentTimeMillis());
     }
 
-    private void registerCommands(RegisterClientCommandsEvent event) {
-        Command<CommandSourceStack> openSettings = context -> {
-            // Opening a screen straight from a command gets overridden when chat closes, so wait for the next tick.
-            openRequested = true;
-            return 1;
-        };
-        event.getDispatcher().register(literal("showmymusic").executes(openSettings));
-        event.getDispatcher().register(literal("listeningtags").executes(openSettings));
-        event.getDispatcher().register(literal("showallmusic").executes(context -> {
-            openStatsRequested = true;
-            return 1;
-        }));
+    // /showmymusic and /showallmusic. Opening a screen straight from a command gets overridden when chat closes,
+    // so these only set a flag and the screen opens on the next tick.
+    public static int requestSettings() {
+        openRequested = true;
+        return 1;
     }
 
-    private void onLogin(ClientPlayerNetworkEvent.LoggingIn event) {
+    public static int requestStats() {
+        openStatsRequested = true;
+        return 1;
+    }
+
+    public static void onJoin() {
         nextPoll = 0;
     }
 
-    private void onLogout(ClientPlayerNetworkEvent.LoggingOut event) {
+    public static void onLeave() {
         generation++;
         nextPoll = 0;
         failures = 0;
@@ -155,8 +135,7 @@ public final class ClientMod {
 
     /** True when the server has the mod installed and will relay our song to other players. */
     public static boolean relayAvailable() {
-        var connection = Minecraft.getInstance().getConnection();
-        return connection != null && connection.hasChannel(SongPacket.TYPE);
+        return Minecraft.getInstance().getConnection() != null && serverHasChannel.test(SongPacket.TYPE);
     }
 
     /** Called after settings are saved: drops the current card and polls again shortly. */
@@ -208,11 +187,11 @@ public final class ClientMod {
 
         if (relayAvailable()) {
             // Send our running clock rather than the raw sample, since services often repeat the same timestamp.
-            PacketDistributor.sendToServer(new SongPacket(self, track.withProgress(state.positionAt(now))));
+            sendToServer.accept(new SongPacket(self, track.withProgress(state.positionAt(now))));
         }
     }
 
-    private void onTick(ClientTickEvent.Post event) {
+    public static void tick() {
         Minecraft mc = Minecraft.getInstance();
         if (!mc.options.getCameraType().isFirstPerson() || !settings.showOwn) clearPopup();
         if (openRequested) {
@@ -227,6 +206,7 @@ public final class ClientMod {
         while (OPEN_STATS.consumeClick()) mc.setScreen(new StatsScreen());
 
         long now = System.currentTimeMillis();
+        if (DEBUG_SONG) debugTick(mc, now);
         for (CardTransition state : TRACKS.values()) {
             if (state.current.active() && now - state.received > ListeningTags.STALE_AFTER_MS) state.update(Track.EMPTY, now);
         }
@@ -236,6 +216,34 @@ public final class ClientMod {
         boolean wanted = mc.player != null || ModScreen.isOpen(mc.screen);
         if (wanted && settings.enabled && !settings.profile.isBlank() && !pollInFlight && now >= nextPoll) {
             startPoll(mc);
+        }
+    }
+
+    private static boolean debugWorldRequested;
+
+    private static void debugTick(Minecraft mc, long now) {
+        if (mc.player == null) {
+            debugJoinedAt = -1;
+            // Make a fresh world from the title screen, then press its Create button.
+            if (mc.screen instanceof net.minecraft.client.gui.screens.TitleScreen && !debugWorldRequested) {
+                debugWorldRequested = true;
+                net.minecraft.client.gui.screens.worldselection.CreateWorldScreen.openFresh(mc, mc.screen);
+            } else if (mc.screen instanceof net.minecraft.client.gui.screens.worldselection.CreateWorldScreen screen) {
+                for (var child : screen.children()) {
+                    if (child instanceof net.minecraft.client.gui.components.Button button
+                            && button.getMessage().getString().equals("Create New World")) ClientCompat.press(button);
+                }
+            }
+            return;
+        }
+        if (debugJoinedAt < 0) debugJoinedAt = now;
+        // Re-send like a real poll would, or the card counts as stopped after 45 seconds.
+        if (now >= nextPoll) {
+            nextPoll = now + 10_000;
+            publish(new Track("Debug Song With A Long Title That Scrolls", "Show My Music", "", Track.STATS_FM, 30_000 + now - debugJoinedAt, 200_000));
+        }
+        if (now - debugJoinedAt > 20_000 && mc.options.getCameraType().isFirstPerson()) {
+            mc.options.setCameraType(net.minecraft.client.CameraType.THIRD_PERSON_FRONT);
         }
     }
 
@@ -297,7 +305,7 @@ public final class ClientMod {
     }
 
     /** In first person you can't see your own overhead card, so show it as a popup on the left of the screen. */
-    private void renderPopup(RenderGuiEvent.Post event) {
+    public static void renderHud(GuiGraphics graphics) {
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null || mc.options.hideGui || ModScreen.isOpen(mc.screen)
                 || !settings.showOwn || !mc.options.getCameraType().isFirstPerson()) return;
@@ -307,7 +315,7 @@ public final class ClientMod {
         float slide = popupSlide(now);
         if (slide == 0) return;
 
-        drawPopup(event.getGuiGraphics(), state, now, slide, popupCrossfade, settings.popupY, settings.popupSize);
+        drawPopup(graphics, state, now, slide, popupCrossfade, settings.popupY, settings.popupSize);
     }
 
     /** Draws the popup on the left edge. Shared by the HUD and the popup position screen. */
@@ -316,15 +324,7 @@ public final class ClientMod {
         float scale = cardWidth / CardPainter.WIDTH;
         float x = -cardWidth * (1 - slide);
         float y = CardPainter.popupTop(graphics.guiHeight(), CardPainter.HEIGHT * scale, position);
-        Matrix4f pose = new Matrix4f(graphics.pose().last().pose()).translate(x, y, 0).scale(scale, scale, 1);
-
-        graphics.flush();
-        RenderSystem.disableDepthTest();
-        try {
-            MusicCardRenderer.drawPopup(state, pose, now, crossfade);
-        } finally {
-            RenderSystem.enableDepthTest();
-        }
+        MusicCardRenderer.drawPopup(graphics, state, x, y, scale, now, crossfade);
     }
 
     /**
@@ -347,7 +347,7 @@ public final class ClientMod {
         float height = state.smoothHeight(player.getBbHeight() + 0.85f, now);
         Matrix4f pose = new Matrix4f()
                 .translate((float) feet.x, (float) feet.y + height, (float) feet.z)
-                .rotate(mc.getEntityRenderDispatcher().cameraOrientation())
+                .rotate(ClientCompat.cameraOrientation(mc))
                 .scale(0.004f, -0.004f, 0.004f);
         Vector3f center = pose.transformPosition(new Vector3f(0, -CardPainter.HEIGHT / 2f, 0));
         return new VisibleCard(state, pose, new Vec3(center.x, center.y, center.z));
@@ -366,14 +366,16 @@ public final class ClientMod {
         };
     }
 
-    private void renderCards(RenderLevelStageEvent event) {
+    /**
+     * Draws everyone's cards after the world. Called by the loader entry point with the camera position,
+     * the camera's entity (for the line-of-sight check) and the frame's model-view matrix.
+     */
+    public static void renderWorld(Vec3 camera, Entity cameraEntity, float partialTick, Matrix4f modelViewMatrix) {
         Minecraft mc = Minecraft.getInstance();
         ClientLevel level = mc.level;
-        if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_LEVEL || level == null || mc.player == null || mc.options.hideGui) return;
+        if (level == null || mc.player == null || mc.options.hideGui) return;
 
         // Every player the server has sent us, which is as far as the server's view distance reaches.
-        Vec3 camera = event.getCamera().getPosition();
-        float partialTick = event.getPartialTick().getGameTimeDeltaPartialTick(true);
         long now = System.currentTimeMillis();
         List<VisibleCard> visibleCards = new ArrayList<>();
         for (Player player : level.players()) {
@@ -382,25 +384,21 @@ public final class ClientMod {
         }
         if (visibleCards.isEmpty()) return;
 
-        var modelView = RenderSystem.getModelViewStack();
-        modelView.pushMatrix().mul(event.getModelViewMatrix());
-        RenderSystem.applyModelViewMatrix();
-        RenderSystem.disableDepthTest();
+        // Draw far cards first so nearer ones end up on top.
+        visibleCards.sort(Comparator.comparingDouble((VisibleCard card) -> card.center().lengthSqr()).reversed());
+        MusicCardRenderer.beginWorld(modelViewMatrix);
         try {
-            // Draw far cards first so nearer ones end up on top.
-            visibleCards.sort(Comparator.comparingDouble((VisibleCard card) -> card.center().lengthSqr()).reversed());
             for (VisibleCard card : visibleCards) {
                 // Cards ignore depth so they draw over player models. Check terrain separately so walls still hide them.
                 // shortcut: only loaded chunks block the view, so terrain drawn only by Voxy LODs never hides a card; fine while the server only sends players in loaded chunks.
                 var sightline = new ClipContext(camera, camera.add(card.center()), ClipContext.Block.VISUAL,
-                        ClipContext.Fluid.NONE, event.getCamera().getEntity());
+                        ClipContext.Fluid.NONE, cameraEntity);
                 if (level.clip(sightline).getType() == HitResult.Type.MISS) {
                     MusicCardRenderer.draw(card.state(), card.pose(), now);
                 }
             }
         } finally {
-            modelView.popMatrix();
-            RenderSystem.applyModelViewMatrix();
+            MusicCardRenderer.endWorld();
         }
     }
 }

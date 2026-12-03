@@ -1,48 +1,185 @@
 plugins {
-    id 'java-library'
-    id 'net.neoforged.moddev' version '2.0.141'
+    // Minecraft 1.21.x is obfuscated, so Fabric needs the remapping Loom; 26.1 and later ship unobfuscated.
+    id 'net.fabricmc.fabric-loom-remap' version '1.19.7' apply false
+    id 'net.fabricmc.fabric-loom' version '1.19.7' apply false
+    id 'net.neoforged.moddev' version '2.0.149' apply false
 }
 
-version = '1.4.5'
-group = 'dev.listeningtags'
-base { archivesName = 'show-my-music-neoforge-1.21.1' }
-java.toolchain.languageVersion = JavaLanguageVersion.of(21)
-
-neoForge {
-    version = '21.1.219'
-    parchment {
-        minecraftVersion = '1.21.1'
-        mappingsVersion = '2024.11.17'
+/** Compares dotted versions numerically, so 1.21.10 > 1.21.9 and 26.1 > 1.21.11. */
+static int compareVersions(String a, String b) {
+    List<Integer> x = a.tokenize('.')*.toInteger(), y = b.tokenize('.')*.toInteger()
+    for (int i = 0; i < Math.max(x.size(), y.size()); i++) {
+        int c = (i < x.size() ? x[i] : 0) <=> (i < y.size() ? y[i] : 0)
+        if (c != 0) return c
     }
-    runs {
-        client { client() }
-        server {
-            server()
-            programArgument '--nogui'
+    return 0
+}
+
+/**
+ * Evaluates a //#if condition such as "MC >= 1.21.5 && FABRIC". Supports MC comparisons (>=, <=, >, <, ==, !=),
+ * FABRIC, NEOFORGE, !, &&, || and parentheses.
+ */
+static boolean evalCondition(String expr, String mc, String loader, String where) {
+    String e = expr.replaceAll(/MC\s*(>=|<=|==|!=|>|<)\s*([0-9][0-9.]*)/) { all, op, v ->
+        int c = compareVersions(mc, v)
+        switch (op) {
+            case '>=': return String.valueOf(c >= 0)
+            case '<=': return String.valueOf(c <= 0)
+            case '>': return String.valueOf(c > 0)
+            case '<': return String.valueOf(c < 0)
+            case '==': return String.valueOf(c == 0)
+            default: return String.valueOf(c != 0)
         }
     }
-    mods {
-        listeningtags { sourceSet sourceSets.main }
+    e = e.replaceAll(/\bFABRIC\b/, String.valueOf(loader == 'fabric')).replaceAll(/\bNEOFORGE\b/, String.valueOf(loader == 'neoforge'))
+    if (!(e ==~ /[\s()!&|]*((true|false)[\s()!&|]*)+/)) throw new GradleException("Can't read //#if condition '$expr' at $where")
+    return Eval.me(e)
+}
+
+/**
+ * Resolves //#if, //#elseif, //#else and //#endif blocks for one target. Lines outside the active branch become
+ * blank so compiler errors keep their line numbers. Active lines also get the target's token swaps.
+ */
+static String preprocess(String text, String mc, String loader, Map<String, String> swaps, String file) {
+    def out = new StringBuilder()
+    def stack = [] // per open block: [parentActive, branchTaken]
+    boolean active = true
+    int lineNo = 0
+    for (String line : text.split('\n', -1)) {
+        lineNo++
+        def m = line =~ /^\s*\/\/#(if|elseif|else|endif)\b\s*(.*?)\s*$/
+        if (m.matches()) {
+            String kind = m.group(1), cond = m.group(2), where = "$file:$lineNo"
+            if (kind == 'if') {
+                stack.push([active, false])
+                boolean hit = active && evalCondition(cond, mc, loader, where)
+                stack.last()[1] = hit
+                active = hit
+            } else {
+                if (stack.isEmpty()) throw new GradleException("//#$kind without //#if at $where")
+                def frame = stack.last()
+                if (kind == 'endif') {
+                    active = frame[0]
+                    stack.pop()
+                } else if (frame[1]) {
+                    active = false
+                } else {
+                    boolean hit = frame[0] && (kind == 'else' || evalCondition(cond, mc, loader, where))
+                    frame[1] = hit
+                    active = hit
+                }
+            }
+            out.append('\n')
+        } else if (active) {
+            String result = line
+            swaps.each { from, to -> result = result.replaceAll("\\b${from}\\b", to) }
+            out.append(result).append('\n')
+        } else {
+            out.append('\n')
+        }
     }
+    if (!stack.isEmpty()) throw new GradleException("Unclosed //#if in $file")
+    out.setLength(out.length() - 1)
+    return out.toString()
 }
 
-tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
+subprojects { p ->
+    def (String loader, String mc) = p.name.split('-', 2) as List
+    boolean unobfuscated = compareVersions(mc, '26.1') >= 0
+    int javaVersion = unobfuscated ? 25 : 21
 
-// SelfTest is a plain main() that checks parsing, packets, colors and animation timing.
-sourceSets.test.compileClasspath += sourceSets.main.compileClasspath
-sourceSets.test.runtimeClasspath += sourceSets.main.compileClasspath
-tasks.register('selfTest', JavaExec) {
-    dependsOn testClasses
-    classpath = sourceSets.test.runtimeClasspath
-    mainClass = 'dev.listeningtags.SelfTest'
-    jvmArgs '-Djava.awt.headless=true'
-}
-tasks.named('check') { dependsOn 'selfTest' }
+    p.apply plugin: 'java-library'
+    if (loader == 'fabric') p.apply plugin: unobfuscated ? 'net.fabricmc.fabric-loom' : 'net.fabricmc.fabric-loom-remap'
+    else p.apply plugin: 'net.neoforged.moddev'
 
-// Only the public gateway URL is packaged. The Last.fm API key stays on the Worker.
-def gatewayUrl = providers.environmentVariable('SHOW_MY_MUSIC_GATEWAY_URL')
-        .orElse('https://show-my-music-lastfm.show-my-music-lastfm-gateway.workers.dev')
-tasks.named('processResources') {
-    inputs.property('lastfmGatewayUrl', gatewayUrl)
-    from('src/main/templates') { expand(lastfmGatewayUrl: gatewayUrl.get()) }
+    group = 'dev.listeningtags'
+    version = rootProject.mod_version
+    base { archivesName = "show-my-music-${loader}-${mc}" }
+    java.toolchain.languageVersion = JavaLanguageVersion.of(javaVersion)
+    tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
+
+    repositories {
+        maven { url = 'https://maven.terraformersmc.com/releases/' }
+    }
+
+    // Mojang renamed ResourceLocation to Identifier in 1.21.11.
+    Map<String, String> swaps = compareVersions(mc, '1.21.11') >= 0 ? ['ResourceLocation': 'Identifier'] : [:]
+    def preprocessTask = { String name, List<File> sources ->
+        def output = layout.buildDirectory.dir("preprocessed/$name")
+        tasks.register(name) {
+            inputs.files(sources).withPropertyName('sources')
+            inputs.property('mc', mc)
+            inputs.property('loader', loader)
+            inputs.property('swaps', swaps)
+            outputs.dir(output)
+            doLast {
+                File outDir = output.get().asFile
+                outDir.deleteDir()
+                sources.findAll { it.exists() }.each { root ->
+                    root.eachFileRecurse(groovy.io.FileType.FILES) { f ->
+                        File target = new File(outDir, root.toPath().relativize(f.toPath()).toString())
+                        target.parentFile.mkdirs()
+                        target.text = f.name.endsWith('.java') ? preprocess(f.text, mc, loader, swaps, f.path) : f.text
+                    }
+                }
+            }
+        }
+    }
+    def preprocessMain = preprocessTask('preprocessMain', [rootProject.file('src/main/java'), rootProject.file("src/$loader/java")])
+    def preprocessTest = preprocessTask('preprocessTest', [rootProject.file('src/test/java')])
+    sourceSets.main.java.setSrcDirs([preprocessMain])
+    sourceSets.main.resources.setSrcDirs([rootProject.file('src/main/resources'), rootProject.file("src/$loader/resources")])
+    sourceSets.test.java.setSrcDirs([preprocessTest])
+    sourceSets.test.resources.setSrcDirs([])
+
+    if (loader == 'fabric') {
+        dependencies {
+            minecraft "com.mojang:minecraft:$mc"
+            if (!unobfuscated) mappings loom.officialMojangMappings()
+            String modImplementation = unobfuscated ? 'implementation' : 'modImplementation'
+            String modCompileOnly = unobfuscated ? 'compileOnly' : 'modCompileOnly'
+            add(modImplementation, "net.fabricmc:fabric-loader:${rootProject.fabric_loader_version}")
+            add(modImplementation, "net.fabricmc.fabric-api:fabric-api:${p.fabric_api_version}")
+            add(modCompileOnly, "com.terraformersmc:modmenu:${p.modmenu_version}") { transitive = false }
+        }
+    } else {
+        neoForge {
+            version = p.neoforge_version
+            runs {
+                client { client() }
+                server {
+                    server()
+                    programArgument '--nogui'
+                }
+            }
+            mods {
+                listeningtags { sourceSet sourceSets.main }
+            }
+        }
+    }
+
+    // Only the public gateway URL is packaged. The Last.fm API key stays on the Worker.
+    def gatewayUrl = providers.environmentVariable('SHOW_MY_MUSIC_GATEWAY_URL')
+            .orElse('https://show-my-music-lastfm.show-my-music-lastfm-gateway.workers.dev')
+    def metadata = [version: rootProject.mod_version, minecraft: mc, java: javaVersion,
+                    neoforge: p.findProperty('neoforge_version') ?: '']
+    tasks.named('processResources') {
+        inputs.property('lastfmGatewayUrl', gatewayUrl)
+        inputs.properties(metadata)
+        filesMatching(['fabric.mod.json', 'META-INF/neoforge.mods.toml']) { expand(metadata) }
+        from(rootProject.file('src/main/templates')) { expand(lastfmGatewayUrl: gatewayUrl.get()) }
+    }
+
+    // SelfTest is a plain main() that checks parsing, packets, colors and animation timing.
+    sourceSets.test.compileClasspath += sourceSets.main.compileClasspath
+    sourceSets.test.runtimeClasspath += sourceSets.main.compileClasspath
+    tasks.register('selfTest', JavaExec) {
+        dependsOn 'testClasses'
+        classpath = sourceSets.test.runtimeClasspath
+        mainClass = 'dev.listeningtags.SelfTest'
+        jvmArgs '-Djava.awt.headless=true'
+        javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(javaVersion) }
+    }
+    tasks.named('check') { dependsOn 'selfTest' }
+    tasks.named('test') { enabled = false } // there are no JUnit tests; selfTest covers it
 }

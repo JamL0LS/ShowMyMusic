@@ -4,7 +4,7 @@ license="MIT"
 issueTrackerURL="https://github.com/JamL0LS/ShowMyMusic/issues"
 [[mods]]
 modId="listeningtags"
-version="1.4.5"
+version="${version}"
 displayName="Show My Music"
 authors="Show My Music contributors"
 displayURL="https://github.com/JamL0LS/ShowMyMusic"
@@ -13,12 +13,12 @@ description='''Your current Last.fm or stats.fm song above your name, with cover
 [[dependencies.listeningtags]]
 modId="neoforge"
 type="required"
-versionRange="[21.1.219,)"
+versionRange="[${neoforge},)"
 ordering="NONE"
 side="BOTH"
 [[dependencies.listeningtags]]
 modId="minecraft"
 type="required"
-versionRange="[1.21.1]"
+versionRange="[${minecraft}]"
 ordering="NONE"
 side="BOTH"

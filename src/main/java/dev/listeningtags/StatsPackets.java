@@ -6,7 +6,6 @@ import java.util.UUID;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
-import net.minecraft.resources.ResourceLocation;
 
 /** The /showallmusic messages. Field order and size limits are the wire format. */
 public final class StatsPackets {
@@ -15,7 +14,7 @@ public final class StatsPackets {
     private StatsPackets() {}
 
     private static <T extends CustomPacketPayload> CustomPacketPayload.Type<T> id(String name) {
-        return new CustomPacketPayload.Type<>(ResourceLocation.fromNamespaceAndPath(ListeningTags.ID, name));
+        return new CustomPacketPayload.Type<>(Compat.id(name));
     }
 
     /** Client asks for everyone's totals over the last {@code days} days (0 = all time), or for one player's recent songs. */

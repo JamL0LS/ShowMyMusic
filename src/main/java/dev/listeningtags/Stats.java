@@ -6,7 +6,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.Predicate;
-import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.level.saveddata.SavedData;
@@ -15,9 +14,18 @@ import net.minecraft.world.level.saveddata.SavedData;
 public final class Stats extends SavedData {
     final Map<UUID, PlayerStats> players = new HashMap<>();
 
+    //#if MC >= 1.21.5
+    private static final net.minecraft.world.level.saveddata.SavedDataType<Stats> TYPE = new net.minecraft.world.level.saveddata.SavedDataType<>(
+            "listeningtags_stats", Stats::new, CompoundTag.CODEC.xmap(Stats::load, stats -> stats.write(new CompoundTag())), null);
+    //#endif
+
     public static Stats get(MinecraftServer server) {
+        //#if MC >= 1.21.5
+        return server.overworld().getDataStorage().computeIfAbsent(TYPE);
+        //#else
         return server.overworld().getDataStorage().computeIfAbsent(
-                new SavedData.Factory<>(Stats::new, Stats::load, null), "listeningtags_stats");
+                new SavedData.Factory<>(Stats::new, (tag, registries) -> load(tag), null), "listeningtags_stats");
+        //#endif
     }
 
     public PlayerStats of(UUID player, String name) {
@@ -45,18 +53,24 @@ public final class Stats extends SavedData {
         return stats == null ? List.of() : List.copyOf(stats.recent);
     }
 
+    //#if MC < 1.21.5
     @Override
-    public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
+    public CompoundTag save(CompoundTag tag, net.minecraft.core.HolderLookup.Provider registries) {
+        return write(tag);
+    }
+    //#endif
+
+    private CompoundTag write(CompoundTag tag) {
         players.forEach((id, stats) -> tag.put(id.toString(), stats.save()));
         return tag;
     }
 
-    static Stats load(CompoundTag tag, HolderLookup.Provider registries) {
+    static Stats load(CompoundTag tag) {
         Stats stats = new Stats();
         long now = System.currentTimeMillis();
-        for (String key : tag.getAllKeys()) {
+        for (String key : Compat.keys(tag)) {
             try {
-                stats.players.put(UUID.fromString(key), PlayerStats.load(tag.getCompound(key), now));
+                stats.players.put(UUID.fromString(key), PlayerStats.load(Compat.getCompound(tag, key), now));
             } catch (IllegalArgumentException ignored) {
                 // Not a player UUID: skip it rather than losing everyone else's stats.
             }

@@ -101,9 +101,7 @@ public final class CardAssets {
         NativeImage pixels = new NativeImage(ART_SIZE, ART_SIZE, false);
         for (int y = 0; y < ART_SIZE; y++) {
             for (int x = 0; x < ART_SIZE; x++) {
-                // BufferedImage is ARGB; NativeImage wants ABGR, so swap red and blue.
-                int argb = image.getRGB(x, y);
-                pixels.setPixelRGBA(x, y, (argb & 0xff00ff00) | ((argb & 255) << 16) | ((argb >> 16) & 255));
+                ClientCompat.setPixelArgb(pixels, x, y, image.getRGB(x, y));
             }
         }
         ResourceLocation id = ResourceLocation.fromNamespaceAndPath(ListeningTags.ID, "art/" + nextTextureId++);
@@ -115,7 +113,7 @@ public final class CardAssets {
     public static ResourceLocation white() {
         if (white == null) {
             NativeImage pixel = new NativeImage(1, 1, false);
-            pixel.setPixelRGBA(0, 0, -1);
+            ClientCompat.setPixelArgb(pixel, 0, 0, -1);
             white = ResourceLocation.fromNamespaceAndPath(ListeningTags.ID, "white");
             Minecraft.getInstance().getTextureManager().register(white, new DynamicTexture(pixel));
         }
@@ -161,7 +159,6 @@ public final class CardAssets {
     }
 
     private static void release(ResourceLocation texture) {
-        CardLayers.release(texture);
         Minecraft.getInstance().getTextureManager().release(texture);
     }
 }

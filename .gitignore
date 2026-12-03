@@ -4,3 +4,6 @@ run/
 .idea/
 logs/
 *.zip
+versions/*/build/
+versions/*/run/
+versions/*/.gradle/

@@ -13,7 +13,6 @@ import java.util.Locale;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.StringTag;
-import net.minecraft.nbt.Tag;
 
 /**
  * One player's listening stats on this server. Every collection is capped or costs a fixed amount per
@@ -284,24 +283,24 @@ public final class PlayerStats {
     /** Reads a saved player. Tolerates a hand-edited file: mismatched arrays and bad indexes are dropped. */
     static PlayerStats load(CompoundTag tag, long now) {
         PlayerStats stats = new PlayerStats();
-        stats.name = tag.getString("name");
-        stats.totalMs = tag.getLong("ms");
-        stats.totalPlays = tag.getInt("plays");
-        stats.songs.addAll(LongArrayList.wrap(tag.getLongArray("songs")));
-        ListTag artistNames = tag.getList("artistNames", Tag.TAG_STRING);
-        int[] artistCounts = tag.getIntArray("artistCounts");
+        stats.name = Compat.getString(tag, "name");
+        stats.totalMs = Compat.getLong(tag, "ms");
+        stats.totalPlays = Compat.getInt(tag, "plays");
+        stats.songs.addAll(LongArrayList.wrap(Compat.getLongArray(tag, "songs")));
+        ListTag artistNames = Compat.getStringList(tag, "artistNames");
+        int[] artistCounts = Compat.getIntArray(tag, "artistCounts");
         for (int i = 0; i < Math.min(artistNames.size(), artistCounts.length) && stats.artistPlays.size() < MAX_ARTISTS; i++) {
-            stats.artistPlays.put(artistNames.getString(i), artistCounts[i]);
+            stats.artistPlays.put(Compat.getString(artistNames, i), artistCounts[i]);
         }
-        ListTag table = tag.getList("logArtists", Tag.TAG_STRING);
-        for (int i = 0; i < table.size(); i++) stats.artists.add(table.getString(i));
-        for (long entry : tag.getLongArray("log")) if (artist(entry) < stats.artists.size()) stats.log.add(entry);
-        int[] days = tag.getIntArray("days"), dayMs = tag.getIntArray("dayMs");
+        ListTag table = Compat.getStringList(tag, "logArtists");
+        for (int i = 0; i < table.size(); i++) stats.artists.add(Compat.getString(table, i));
+        for (long entry : Compat.getLongArray(tag, "log")) if (artist(entry) < stats.artists.size()) stats.log.add(entry);
+        int[] days = Compat.getIntArray(tag, "days"), dayMs = Compat.getIntArray(tag, "dayMs");
         for (int i = 0; i < Math.min(days.length, dayMs.length); i++) stats.dailyMs.put(days[i], dayMs[i]);
-        ListTag recentTag = tag.getList("recent", Tag.TAG_COMPOUND);
+        ListTag recentTag = Compat.getCompoundList(tag, "recent");
         for (int i = 0; i < Math.min(recentTag.size(), MAX_RECENT); i++) {
-            CompoundTag entry = recentTag.getCompound(i);
-            stats.recent.add(new Recent(entry.getString("title"), entry.getString("artist"), entry.getString("artwork"), entry.getLong("started")));
+            CompoundTag entry = Compat.getCompound(recentTag, i);
+            stats.recent.add(new Recent(Compat.getString(entry, "title"), Compat.getString(entry, "artist"), Compat.getString(entry, "artwork"), Compat.getLong(entry, "started")));
         }
         stats.prune((int) (now / DAY_MS));
         stats.compactArtists();

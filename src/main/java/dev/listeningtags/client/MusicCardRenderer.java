@@ -37,8 +37,38 @@ public final class MusicCardRenderer {
         drawTransition(state, pose, now, true);
     }
 
-    /** The first-person popup. Crossfades only when the song changed while the popup was already on screen. */
-    public static void drawPopup(CardTransition state, Matrix4f matrix, long now, boolean crossfade) {
+    /** Sets up the GPU state for drawing cards in the world, after the level has rendered. */
+    static void beginWorld(Matrix4f modelViewMatrix) {
+        var modelView = com.mojang.blaze3d.systems.RenderSystem.getModelViewStack();
+        modelView.pushMatrix().mul(modelViewMatrix);
+        //#if MC < 1.21.2
+        com.mojang.blaze3d.systems.RenderSystem.applyModelViewMatrix();
+        //#endif
+        com.mojang.blaze3d.systems.RenderSystem.disableDepthTest();
+    }
+
+    static void endWorld() {
+        com.mojang.blaze3d.systems.RenderSystem.getModelViewStack().popMatrix();
+        //#if MC < 1.21.2
+        com.mojang.blaze3d.systems.RenderSystem.applyModelViewMatrix();
+        //#endif
+    }
+
+    /** The first-person popup at (x, y) in GUI coordinates, scaled from the card's 480-wide space. */
+    public static void drawPopup(net.minecraft.client.gui.GuiGraphics graphics, CardTransition state, float x, float y, float scale,
+                                 long now, boolean crossfade) {
+        Matrix4f pose = new Matrix4f(graphics.pose().last().pose()).translate(x, y, 0).scale(scale, scale, 1);
+        graphics.flush();
+        com.mojang.blaze3d.systems.RenderSystem.disableDepthTest();
+        try {
+            drawPopup(state, pose, now, crossfade);
+        } finally {
+            com.mojang.blaze3d.systems.RenderSystem.enableDepthTest();
+        }
+    }
+
+    /** Crossfades only when the song changed while the popup was already on screen. */
+    private static void drawPopup(CardTransition state, Matrix4f matrix, long now, boolean crossfade) {
         if (crossfade) {
             drawTransition(state, matrix, now, false);
             return;
@@ -181,7 +211,7 @@ public final class MusicCardRenderer {
     private static void quad(Matrix4f matrix, ResourceLocation texture, float x0, float y0, float x1, float y1, float z,
                              int leftColor, int rightColor, float alpha) {
         if (alpha < INVISIBLE || x1 <= x0) return;
-        VertexConsumer out = BUFFERS.getBuffer(CardLayers.texture(texture));
+        VertexConsumer out = BUFFERS.getBuffer(ClientCompat.cardLayer(texture));
         vertex(out, matrix, x0, y0, z, leftColor, alpha, 0, 0);
         vertex(out, matrix, x0, y1, z, leftColor, alpha, 0, 1);
         vertex(out, matrix, x1, y1, z, rightColor, alpha, 1, 1);

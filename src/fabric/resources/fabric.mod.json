@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "id": "listeningtags",
+  "version": "${version}",
+  "name": "Show My Music",
+  "description": "Your current Last.fm or stats.fm song above your name, with cover art, cover colors and scrolling text.",
+  "authors": ["Show My Music contributors"],
+  "contact": {
+    "homepage": "https://github.com/JamL0LS/ShowMyMusic",
+    "sources": "https://github.com/JamL0LS/ShowMyMusic",
+    "issues": "https://github.com/JamL0LS/ShowMyMusic/issues"
+  },
+  "license": "MIT",
+  "icon": "icon.png",
+  "environment": "*",
+  "entrypoints": {
+    "main": ["dev.listeningtags.fabric.FabricMod"],
+    "client": ["dev.listeningtags.fabric.FabricClient"],
+    "modmenu": ["dev.listeningtags.fabric.ModMenuEntry"]
+  },
+  "depends": {
+    "fabricloader": ">=0.16.0",
+    "fabric-api": "*",
+    "minecraft": "${minecraft}",
+    "java": ">=${java}"
+  },
+  "suggests": {
+    "modmenu": "*"
+  }
+}

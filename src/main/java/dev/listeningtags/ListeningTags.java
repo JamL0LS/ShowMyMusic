@@ -3,30 +3,26 @@ package dev.listeningtags;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.BiConsumer;
+import java.util.function.BiPredicate;
 import java.util.function.Consumer;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
-import net.neoforged.bus.api.IEventBus;
-import net.neoforged.fml.common.Mod;
-import net.neoforged.neoforge.common.NeoForge;
-import net.neoforged.neoforge.event.entity.player.PlayerEvent;
-import net.neoforged.neoforge.event.server.ServerStoppedEvent;
-import net.neoforged.neoforge.event.tick.ServerTickEvent;
-import net.neoforged.neoforge.network.PacketDistributor;
-import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
-import net.neoforged.neoforge.network.handling.DirectionalPayloadHandler;
-import net.neoforged.neoforge.network.handling.IPayloadContext;
 
 /**
  * Server side: relays each player's current song to everyone else who has the mod.
  * The server only ever sees song metadata, never profile names or API keys.
+ * Loader-neutral: the Fabric and NeoForge entry points call these handlers and fill in the hooks below.
  */
-@Mod(ListeningTags.ID)
 public final class ListeningTags {
+    public static final ListeningTags SERVER = new ListeningTags();
+    /** Network hooks, set by the loader entry point. */
+    public static BiConsumer<ServerPlayer, CustomPacketPayload> sendToPlayer = (player, packet) -> {};
+    public static BiPredicate<ServerPlayer, CustomPacketPayload.Type<?>> playerHasChannel = (player, type) -> false;
+
     public static final String ID = "listeningtags";
     /** Songs not refreshed for this long are treated as stopped. */
     public static final long STALE_AFTER_MS = 45_000;
@@ -49,26 +45,7 @@ public final class ListeningTags {
     /** Per player: start of the current rate-limit window and requests in it. */
     private final Map<UUID, long[]> statsRequests = new HashMap<>();
 
-    public ListeningTags(IEventBus bus) {
-        bus.addListener(this::registerPayloads);
-        NeoForge.EVENT_BUS.addListener(this::onLogin);
-        NeoForge.EVENT_BUS.addListener(this::onLogout);
-        NeoForge.EVENT_BUS.addListener(this::onTick);
-        NeoForge.EVENT_BUS.addListener(this::onServerStopped);
-    }
-
-    private void registerPayloads(RegisterPayloadHandlersEvent event) {
-        // optional() lets players without the mod still join. "2" added mainArtist to the song packet.
-        event.registrar("2").optional().playBidirectional(SongPacket.TYPE, SongPacket.CODEC,
-                new DirectionalPayloadHandler<>((packet, context) -> clientReceiver.accept(packet), this::onSongFromPlayer))
-                .playToServer(StatsPackets.Request.TYPE, StatsPackets.Request.CODEC, this::onStatsRequest)
-                .playToClient(StatsPackets.Summary.TYPE, StatsPackets.Summary.CODEC, (packet, context) -> clientStatsSummary.accept(packet))
-                .playToClient(StatsPackets.History.TYPE, StatsPackets.History.CODEC, (packet, context) -> clientStatsHistory.accept(packet))
-                .playToClient(StatsPackets.Changed.TYPE, StatsPackets.Changed.CODEC, (packet, context) -> clientStatsChanged.run());
-    }
-
-    private void onStatsRequest(StatsPackets.Request request, IPayloadContext context) {
-        if (!(context.player() instanceof ServerPlayer player)) return;
+    public void onStatsRequest(StatsPackets.Request request, ServerPlayer player) {
         long now = System.currentTimeMillis();
         // Allows a short burst (open the screen, expand a row) but about one request a second on average.
         long[] window = statsRequests.computeIfAbsent(player.getUUID(), id -> new long[2]);
@@ -78,25 +55,24 @@ public final class ListeningTags {
         }
         if (++window[1] > STATS_REQUESTS_PER_WINDOW) return;
 
-        Stats stats = Stats.get(player.server);
+        Stats stats = Stats.get(server(player));
         if (request.historyOf() != null) {
-            PacketDistributor.sendToPlayer(player, new StatsPackets.History(request.historyOf(), stats.history(request.historyOf())));
+            sendToPlayer.accept(player, new StatsPackets.History(request.historyOf(), stats.history(request.historyOf())));
         } else {
             int days = Math.clamp(request.days(), 0, PlayerStats.LOG_DAYS);
-            var online = player.server.getPlayerList();
-            PacketDistributor.sendToPlayer(player, new StatsPackets.Summary(days, stats.summary(days, now, id -> online.getPlayer(id) != null)));
+            var online = server(player).getPlayerList();
+            sendToPlayer.accept(player, new StatsPackets.Summary(days, stats.summary(days, now, id -> online.getPlayer(id) != null)));
         }
     }
 
-    private void onSongFromPlayer(SongPacket packet, IPayloadContext context) {
-        if (!(context.player() instanceof ServerPlayer player)) return;
+    public void onSongFromPlayer(SongPacket packet, ServerPlayer player) {
         UUID id = player.getUUID();
         Track track = packet.track().sanitized();
 
         if (!track.active()) {
-            PlayerStats stats = Stats.get(player.server).players.get(id);
+            PlayerStats stats = Stats.get(server(player)).players.get(id);
             if (stats != null) stats.stopped();
-            if (tracks.remove(id) != null) broadcast(player.server, SongPacket.clear(id));
+            if (tracks.remove(id) != null) broadcast(server(player), SongPacket.clear(id));
             return;
         }
 
@@ -104,22 +80,21 @@ public final class ListeningTags {
         if (now - lastUpdate.getOrDefault(id, 0L) < MIN_UPDATE_GAP_MS) return;
         lastUpdate.put(id, now);
         tracks.put(id, new TimedTrack(track, now));
-        Stats stats = Stats.get(player.server);
-        PlayerStats playerStats = stats.of(id, player.getGameProfile().getName());
+        Stats stats = Stats.get(server(player));
+        PlayerStats playerStats = stats.of(id, Compat.name(player));
         int changes = playerStats.changes;
         playerStats.heard(track, now, ticks);
         stats.setDirty();
         if (playerStats.changes != changes) {
-            for (ServerPlayer other : player.server.getPlayerList().getPlayers()) {
-                if (other.connection.hasChannel(StatsPackets.Changed.TYPE)) PacketDistributor.sendToPlayer(other, StatsPackets.Changed.INSTANCE);
+            for (ServerPlayer other : server(player).getPlayerList().getPlayers()) {
+                if (playerHasChannel.test(other, StatsPackets.Changed.TYPE)) sendToPlayer.accept(other, StatsPackets.Changed.INSTANCE);
             }
         }
-        broadcast(player.server, new SongPacket(id, track));
+        broadcast(server(player), new SongPacket(id, track));
     }
 
     /** Catches a newly joined player up on what everyone else is playing. */
-    private void onLogin(PlayerEvent.PlayerLoggedInEvent event) {
-        if (!(event.getEntity() instanceof ServerPlayer player)) return;
+    public void onLogin(ServerPlayer player) {
         long now = System.currentTimeMillis();
         tracks.forEach((id, entry) -> {
             long age = now - entry.received();
@@ -130,36 +105,38 @@ public final class ListeningTags {
         });
     }
 
-    private void onLogout(PlayerEvent.PlayerLoggedOutEvent event) {
-        UUID id = event.getEntity().getUUID();
+    public void onLogout(ServerPlayer player) {
+        UUID id = player.getUUID();
         tracks.remove(id);
         lastUpdate.remove(id);
         statsRequests.remove(id);
-        if (event.getEntity() instanceof ServerPlayer player) {
-            PlayerStats stats = Stats.get(player.server).players.get(id);
-            if (stats != null) stats.stopped();
-            broadcast(player.server, SongPacket.clear(id));
-        }
+        PlayerStats stats = Stats.get(server(player)).players.get(id);
+        if (stats != null) stats.stopped();
+        broadcast(server(player), SongPacket.clear(id));
     }
 
-    private void onTick(ServerTickEvent.Post event) {
+    public void onTick(MinecraftServer server) {
         ticks++;
         long now = System.currentTimeMillis();
         tracks.entrySet().removeIf(entry -> {
             if (now - entry.getValue().received() < STALE_AFTER_MS) return false;
-            broadcast(event.getServer(), SongPacket.clear(entry.getKey()));
+            broadcast(server, SongPacket.clear(entry.getKey()));
             return true;
         });
     }
 
-    private void onServerStopped(ServerStoppedEvent event) {
+    public void onServerStopped() {
         tracks.clear();
         lastUpdate.clear();
         statsRequests.clear();
     }
 
+    private static MinecraftServer server(ServerPlayer player) {
+        return Compat.server(player);
+    }
+
     private static void send(ServerPlayer player, SongPacket packet) {
-        if (player.connection.hasChannel(SongPacket.TYPE)) PacketDistributor.sendToPlayer(player, packet);
+        if (playerHasChannel.test(player, SongPacket.TYPE)) sendToPlayer.accept(player, packet);
     }
 
     private static void broadcast(MinecraftServer server, SongPacket packet) {
@@ -167,7 +144,7 @@ public final class ListeningTags {
     }
 
     public record SongPacket(UUID player, Track track) implements CustomPacketPayload {
-        public static final Type<SongPacket> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(ID, "song"));
+        public static final Type<SongPacket> TYPE = new Type<>(Compat.id("song"));
 
         // Field order and size limits are the wire format. Changing them breaks compatibility with older versions.
         public static final StreamCodec<RegistryFriendlyByteBuf, SongPacket> CODEC = new StreamCodec<>() {
