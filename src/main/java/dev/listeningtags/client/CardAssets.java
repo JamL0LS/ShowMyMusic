@@ -15,7 +15,6 @@ import javax.imageio.ImageIO;
 import javax.imageio.ImageReader;
 import javax.imageio.stream.ImageInputStream;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.resources.ResourceLocation;
 
 /** Downloads album covers and keeps them as GPU textures. */
@@ -105,7 +104,7 @@ public final class CardAssets {
             }
         }
         ResourceLocation id = ResourceLocation.fromNamespaceAndPath(ListeningTags.ID, "art/" + nextTextureId++);
-        Minecraft.getInstance().getTextureManager().register(id, new DynamicTexture(pixels));
+        Minecraft.getInstance().getTextureManager().register(id, ClientCompat.texture("Show My Music cover", pixels));
         return id;
     }
 
@@ -115,7 +114,7 @@ public final class CardAssets {
             NativeImage pixel = new NativeImage(1, 1, false);
             ClientCompat.setPixelArgb(pixel, 0, 0, -1);
             white = ResourceLocation.fromNamespaceAndPath(ListeningTags.ID, "white");
-            Minecraft.getInstance().getTextureManager().register(white, new DynamicTexture(pixel));
+            Minecraft.getInstance().getTextureManager().register(white, ClientCompat.texture("Show My Music white", pixel));
         }
         return white;
     }

@@ -82,8 +82,7 @@ final class PopupPositionScreen extends ModScreen {
     }
 
     @Override
-    public boolean mouseClicked(double mouseX, double mouseY, int button) {
-        if (super.mouseClicked(mouseX, mouseY, button)) return true;
+    protected boolean onMouseClick(double mouseX, double mouseY, int button) {
         if (button != 0) return false;
         dragging = true;
         moveTo(mouseY);
@@ -91,16 +90,15 @@ final class PopupPositionScreen extends ModScreen {
     }
 
     @Override
-    public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
-        if (!dragging) return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
+    protected boolean onMouseDrag(double mouseX, double mouseY, int button) {
+        if (!dragging) return false;
         moveTo(mouseY);
         return true;
     }
 
     @Override
-    public boolean mouseReleased(double mouseX, double mouseY, int button) {
+    protected void onMouseRelease() {
         dragging = false;
-        return super.mouseReleased(mouseX, mouseY, button);
     }
 
     @Override
@@ -110,10 +108,10 @@ final class PopupPositionScreen extends ModScreen {
     }
 
     @Override
-    public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+    protected boolean onKey(int keyCode) {
         if (keyCode == GLFW.GLFW_KEY_UP) nudge(-KEY_STEP);
         else if (keyCode == GLFW.GLFW_KEY_DOWN) nudge(KEY_STEP);
-        else return super.keyPressed(keyCode, scanCode, modifiers);
+        else return false;
         return true;
     }
 }

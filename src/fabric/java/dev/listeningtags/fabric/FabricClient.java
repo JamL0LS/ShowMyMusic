@@ -12,8 +12,6 @@ import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
-import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
-import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents;
 
 /** Fabric client entry point: registers keys, commands and render hooks for the shared client logic. */
 public final class FabricClient implements ClientModInitializer {
@@ -38,8 +36,19 @@ public final class FabricClient implements ClientModInitializer {
         ClientPlayConnectionEvents.JOIN.register((handler, sender, minecraft) -> ClientMod.onJoin());
         ClientPlayConnectionEvents.DISCONNECT.register((handler, minecraft) -> ClientMod.onLeave());
 
-        HudRenderCallback.EVENT.register((graphics, tickCounter) -> ClientMod.renderHud(graphics));
-        WorldRenderEvents.LAST.register(context -> ClientMod.renderWorld(context.camera().getPosition(), context.camera().getEntity(),
+        //#if MC >= 1.21.6
+        net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry.addLast(dev.listeningtags.Compat.id("popup"),
+                (graphics, tickCounter) -> ClientMod.renderHud(graphics));
+        //#else
+        net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback.EVENT.register((graphics, tickCounter) -> ClientMod.renderHud(graphics));
+        //#endif
+
+        // From 1.21.9 Fabric API's last world event runs before clouds and weather, which then cover the cards, so
+        // LevelRendererMixin hooks the end of the level render instead.
+        //#if MC < 1.21.9
+        net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents.LAST.register(context -> ClientMod.renderWorld(
+                context.camera().getPosition(), context.camera().getEntity(),
                 context.tickCounter().getGameTimeDeltaPartialTick(true), context.positionMatrix()));
+        //#endif
     }
 }

@@ -309,12 +309,24 @@ public final class StatsScreen extends ModScreen {
         PlayerSkin known = FACES.get(id);
         if (known != null) return known;
         if (FACE_LOOKUPS.add(id)) {
+            //#if MC >= 1.21.9
+            var sessions = minecraft.services().sessionService();
+            //#else
             var sessions = minecraft.getMinecraftSessionService();
+            //#endif
             var skins = minecraft.getSkinManager();
             // A failed lookup (offline-mode server, Mojang down) just keeps the default skin for this session.
             CompletableFuture.supplyAsync(() -> sessions.fetchProfile(id, false), Util.backgroundExecutor())
+                    //#if MC >= 1.21.9
+                    .thenCompose(result -> result == null ? CompletableFuture.completedFuture(null) : skins.get(result.profile()))
+                    //#else
                     .thenCompose(result -> result == null ? CompletableFuture.completedFuture(null) : skins.getOrLoad(result.profile()))
+                    //#endif
+                    //#if MC >= 1.21.4
+                    .thenAccept(skin -> { if (skin != null) skin.ifPresent(found -> FACES.put(id, found)); });
+                    //#else
                     .thenAccept(skin -> { if (skin != null) FACES.put(id, skin); });
+                    //#endif
         }
         return DefaultPlayerSkin.get(id);
     }
@@ -366,8 +378,7 @@ public final class StatsScreen extends ModScreen {
     // --- Input --------------------------------------------------------------------------------------------------
 
     @Override
-    public boolean mouseClicked(double mouseX, double mouseY, int button) {
-        if (super.mouseClicked(mouseX, mouseY, button)) return true;
+    protected boolean onMouseClick(double mouseX, double mouseY, int button) {
         if (button != 0 || players == null || !available() || mouseY < listTop || mouseY >= listBottom) return false;
         if (mouseX >= rowRight + 2 && mouseX < panelRight && maxScroll() > 0) {
             dragging = true;
@@ -395,18 +406,15 @@ public final class StatsScreen extends ModScreen {
     }
 
     @Override
-    public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
-        if (dragging) {
-            dragTo(mouseY);
-            return true;
-        }
-        return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
+    protected boolean onMouseDrag(double mouseX, double mouseY, int button) {
+        if (!dragging) return false;
+        dragTo(mouseY);
+        return true;
     }
 
     @Override
-    public boolean mouseReleased(double mouseX, double mouseY, int button) {
+    protected void onMouseRelease() {
         dragging = false;
-        return super.mouseReleased(mouseX, mouseY, button);
     }
 
     private void dragTo(double mouseY) {

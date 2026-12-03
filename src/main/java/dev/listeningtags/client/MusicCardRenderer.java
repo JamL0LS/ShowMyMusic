@@ -34,7 +34,10 @@ public final class MusicCardRenderer {
 
     /** The card floating above a player's head. */
     public static void draw(CardTransition state, Matrix4f pose, long now) {
-        drawTransition(state, pose, now, true);
+        // Overhead cards are centered horizontally and sit just above the name tag.
+        float t = state.amount(now, CardAssets.get(state.current.artwork()).ready());
+        Matrix4f matrix = new Matrix4f(pose).translate(-WIDTH / 2f, -HEIGHT + state.entranceOffset(t), 0);
+        drawTransition(state, new BufferCanvas(matrix), now, true);
     }
 
     /** Sets up the GPU state for drawing cards in the world, after the level has rendered. */
@@ -44,7 +47,9 @@ public final class MusicCardRenderer {
         //#if MC < 1.21.2
         com.mojang.blaze3d.systems.RenderSystem.applyModelViewMatrix();
         //#endif
+        //#if MC < 1.21.5
         com.mojang.blaze3d.systems.RenderSystem.disableDepthTest();
+        //#endif
     }
 
     static void endWorld() {
@@ -57,33 +62,43 @@ public final class MusicCardRenderer {
     /** The first-person popup at (x, y) in GUI coordinates, scaled from the card's 480-wide space. */
     public static void drawPopup(net.minecraft.client.gui.GuiGraphics graphics, CardTransition state, float x, float y, float scale,
                                  long now, boolean crossfade) {
+        //#if MC >= 1.21.6
+        // GUI drawing is recorded and drawn later since 1.21.6, so the popup goes through GuiGraphics.
+        CardCanvas canvas = new GuiCardCanvas(graphics, x, y, scale);
+        //#else
         Matrix4f pose = new Matrix4f(graphics.pose().last().pose()).translate(x, y, 0).scale(scale, scale, 1);
         graphics.flush();
+        CardCanvas canvas = new BufferCanvas(pose);
+        //#endif
+        //#if MC < 1.21.5
         com.mojang.blaze3d.systems.RenderSystem.disableDepthTest();
+        //#endif
         try {
-            drawPopup(state, pose, now, crossfade);
+            drawPopup(state, canvas, now, crossfade);
         } finally {
+            //#if MC < 1.21.5
             com.mojang.blaze3d.systems.RenderSystem.enableDepthTest();
+            //#endif
         }
     }
 
     /** Crossfades only when the song changed while the popup was already on screen. */
-    private static void drawPopup(CardTransition state, Matrix4f matrix, long now, boolean crossfade) {
+    private static void drawPopup(CardTransition state, CardCanvas canvas, long now, boolean crossfade) {
         if (crossfade) {
-            drawTransition(state, matrix, now, false);
+            drawTransition(state, canvas, now, false);
             return;
         }
         CardAssets.Art art = CardAssets.get(state.current.artwork());
         int color = CardPainter.mix(CardPainter.FALLBACK, art.color, artworkReveal(art, now));
         try {
-            panel(matrix, color, color, 1, 1, false);
-            content(state.current, art, state.positionAt(now), matrix, now, 1, 1);
+            panel(canvas, color, color, 1, 1, false);
+            content(state.current, art, state.positionAt(now), canvas, now, 1, 1);
         } finally {
-            BUFFERS.endBatch();
+            canvas.finish();
         }
     }
 
-    private static void drawTransition(CardTransition state, Matrix4f pose, long now, boolean overhead) {
+    private static void drawTransition(CardTransition state, CardCanvas canvas, long now, boolean overhead) {
         CardAssets.Art current = CardAssets.get(state.current.artwork());
         float t = state.amount(now, current.ready());
         boolean fadingOut = state.previous.active() && t < 1;
@@ -95,18 +110,16 @@ public final class MusicCardRenderer {
         if (opacity < INVISIBLE) return;
 
         try {
-            // Overhead cards are centered horizontally and sit just above the name tag.
-            Matrix4f matrix = overhead ? new Matrix4f(pose).translate(-WIDTH / 2f, -HEIGHT + state.entranceOffset(t), 0) : pose;
             int oldColor = fadingOut ? previous.color : current.background(now, state.changedAt);
             int newColor = fadingIn ? current.background(now, state.changedAt) : oldColor;
-            panel(matrix, oldColor, newColor, t, opacity, overhead);
+            panel(canvas, oldColor, newColor, t, opacity, overhead);
             if (fadingOut) {
                 float coverAlpha = fadingIn ? 1 : 1 - t;
-                content(state.previous, previous, state.previousPositionAt(now), matrix, now, 1 - t, coverAlpha);
+                content(state.previous, previous, state.previousPositionAt(now), canvas, now, 1 - t, coverAlpha);
             }
-            if (fadingIn) content(state.current, current, state.positionAt(now), matrix, now, t, t);
+            if (fadingIn) content(state.current, current, state.positionAt(now), canvas, now, t, t);
         } finally {
-            BUFFERS.endBatch();
+            canvas.finish();
         }
     }
 
@@ -115,19 +128,19 @@ public final class MusicCardRenderer {
      * Corners are cut in two pixel steps. The popup sits flush against the left edge of the screen,
      * so only overhead cards step their left corners.
      */
-    private static void panel(Matrix4f matrix, int oldColor, int newColor, float progress, float opacity, boolean bevelLeft) {
+    private static void panel(CardCanvas canvas, int oldColor, int newColor, float progress, float opacity, boolean bevelLeft) {
         for (int i = 0; i + 1 < COLUMNS.size(); i++) {
             float x0 = COLUMNS.get(i), x1 = COLUMNS.get(i + 1);
             float inset = cornerInset(x0, bevelLeft);
             int left = CardPainter.mix(oldColor, newColor, CardPainter.gradient(progress, x0 / WIDTH));
             int right = CardPainter.mix(oldColor, newColor, CardPainter.gradient(progress, x1 / WIDTH));
-            quad(matrix, CardAssets.white(), x0, inset, x1, HEIGHT - inset, 0, left, right, opacity);
+            canvas.quad(null, x0, inset, x1, HEIGHT - inset, 0, left, right, opacity);
         }
         float frameAlpha = opacity * 0.35f;
-        fill(matrix, 12, 12, 120, 14, 0, WHITE, frameAlpha);   // top
-        fill(matrix, 12, 118, 120, 120, 0, WHITE, frameAlpha); // bottom
-        fill(matrix, 12, 14, 14, 118, 0, WHITE, frameAlpha);   // left
-        fill(matrix, 118, 14, 120, 118, 0, WHITE, frameAlpha); // right
+        fill(canvas, 12, 12, 120, 14, 0, WHITE, frameAlpha);   // top
+        fill(canvas, 12, 118, 120, 120, 0, WHITE, frameAlpha); // bottom
+        fill(canvas, 12, 14, 14, 118, 0, WHITE, frameAlpha);   // left
+        fill(canvas, 118, 14, 120, 118, 0, WHITE, frameAlpha); // right
     }
 
     private static List<Float> columns() {
@@ -151,17 +164,17 @@ public final class MusicCardRenderer {
         return CardPainter.ease((now - art.readyAt) / (double) CardPainter.FADE_MS);
     }
 
-    private static void content(Track track, CardAssets.Art art, long progress, Matrix4f matrix, long now,
+    private static void content(Track track, CardAssets.Art art, long progress, CardCanvas canvas, long now,
                                 float alpha, float coverAlpha) {
         if (alpha < INVISIBLE && coverAlpha < INVISIBLE) return;
 
         if (art.texture != null) {
-            quad(matrix, art.texture, 14, 14, 118, 118, 0, WHITE, WHITE, coverAlpha * artworkReveal(art, now));
+            canvas.quad(art.texture, 14, 14, 118, 118, 0, WHITE, WHITE, coverAlpha * artworkReveal(art, now));
         } else {
             // Music-note placeholder: stem, flag and note head.
-            fill(matrix, 61, 44, 67, 82, 0, WHITE, coverAlpha);
-            fill(matrix, 61, 44, 82, 50, 0, WHITE, coverAlpha);
-            fill(matrix, 49, 76, 67, 88, 0, WHITE, coverAlpha);
+            fill(canvas, 61, 44, 67, 82, 0, WHITE, coverAlpha);
+            fill(canvas, 61, 44, 82, 50, 0, WHITE, coverAlpha);
+            fill(canvas, 49, 76, 67, 88, 0, WHITE, coverAlpha);
         }
 
         // Last.fm doesn't report playback position, so there's no progress bar.
@@ -169,8 +182,8 @@ public final class MusicCardRenderer {
         boolean hasProgress = track.duration() > 0 && progress >= 0;
         float titleY = hasProgress ? 20 : 41;
         double seconds = now / 1000.0;
-        text(track.title(), TEXT_LEFT, titleY, 3.2f, TEXT_WIDTH, alpha, seconds, matrix);
-        text(track.artist(), TEXT_LEFT, titleY + 34, 2.2f, TEXT_WIDTH, alpha, seconds, matrix);
+        text(track.title(), TEXT_LEFT, titleY, 3.2f, TEXT_WIDTH, alpha, seconds, canvas);
+        text(track.artist(), TEXT_LEFT, titleY + 34, 2.2f, TEXT_WIDTH, alpha, seconds, canvas);
         if (!hasProgress) return;
         String elapsed = CardPainter.time(progress), total = CardPainter.time(track.duration());
         Font font = Minecraft.getInstance().font;
@@ -179,50 +192,78 @@ public final class MusicCardRenderer {
         float barRight = Math.max(barLeft, totalLeft - 12);
         float played = (float) Math.clamp(progress / (double) track.duration(), 0, 1);
 
-        text(elapsed, TEXT_LEFT, 102, 1.25f, 100, alpha, 0, matrix);
-        text(total, totalLeft, 102, 1.25f, 100, alpha, 0, matrix);
-        fill(matrix, barLeft, 105, barRight, 111, 0.03f, WHITE, alpha * 0.25f);
-        fill(matrix, barLeft, 105, barLeft + (barRight - barLeft) * played, 111, 0.04f, WHITE, alpha);
+        text(elapsed, TEXT_LEFT, 102, 1.25f, 100, alpha, 0, canvas);
+        text(total, totalLeft, 102, 1.25f, 100, alpha, 0, canvas);
+        fill(canvas, barLeft, 105, barRight, 111, 0.03f, WHITE, alpha * 0.25f);
+        fill(canvas, barLeft, 105, barLeft + (barRight - barLeft) * played, 111, 0.04f, WHITE, alpha);
     }
 
     /** Draws one line of text, scrolling it back and forth if it doesn't fit in {@code width}. */
-    private static void text(String value, float x, float y, float scale, float width, float alpha, double seconds, Matrix4f matrix) {
+    private static void text(String value, float x, float y, float scale, float width, float alpha, double seconds, CardCanvas canvas) {
         if (alpha < INVISIBLE || value.isEmpty()) return;
         Font font = Minecraft.getInstance().font; // fetched each time so resource-pack fonts apply
-        float available = width / scale;
         int overflow = Math.max(0, Math.round(font.width(value) * scale - width));
         float offset = (float) (CardPainter.scroll(overflow, seconds) / scale);
-        Matrix4f textMatrix = new Matrix4f(matrix).translate(x, y, 0.05f).scale(scale, scale, 1);
-
-        // Route glyphs through ClippedText so letters scrolling past the edge get cut off cleanly.
-        Map<RenderType, ClippedText> clipped = new HashMap<>();
-        MultiBufferSource source = type -> clipped
-                .computeIfAbsent(type, key -> new ClippedText(null, textMatrix, 0, available))
-                .target(BUFFERS.getBuffer(type));
         int color = (Math.clamp(Math.round(alpha * 255), 5, 255) << 24) | WHITE;
-        font.drawInBatch(value, -offset, 0, color, false, new Matrix4f(), source, Font.DisplayMode.SEE_THROUGH, 0, LightTexture.FULL_BRIGHT);
+        canvas.text(font, value, x, y, scale, width, offset, color);
     }
 
-    private static void fill(Matrix4f matrix, float x0, float y0, float x1, float y1, float z, int color, float alpha) {
-        quad(matrix, CardAssets.white(), x0, y0, x1, y1, z, color, color, alpha);
+    private static void fill(CardCanvas canvas, float x0, float y0, float x1, float y1, float z, int color, float alpha) {
+        canvas.quad(null, x0, y0, x1, y1, z, color, color, alpha);
     }
 
-    /** A textured rectangle with a horizontal color gradient. */
-    private static void quad(Matrix4f matrix, ResourceLocation texture, float x0, float y0, float x1, float y1, float z,
-                             int leftColor, int rightColor, float alpha) {
-        if (alpha < INVISIBLE || x1 <= x0) return;
-        VertexConsumer out = BUFFERS.getBuffer(ClientCompat.cardLayer(texture));
-        vertex(out, matrix, x0, y0, z, leftColor, alpha, 0, 0);
-        vertex(out, matrix, x0, y1, z, leftColor, alpha, 0, 1);
-        vertex(out, matrix, x1, y1, z, rightColor, alpha, 1, 1);
-        vertex(out, matrix, x1, y0, z, rightColor, alpha, 1, 0);
+    /** Where a card's shapes and text go: straight into vertex buffers, or (popup, 1.21.6+) through GuiGraphics. */
+    interface CardCanvas {
+        /** A rectangle in card units with a horizontal color gradient. A null texture means solid color. */
+        void quad(ResourceLocation texture, float x0, float y0, float x1, float y1, float z, int leftColor, int rightColor, float alpha);
+
+        /** Text at (x, y) scaled by {@code scale}, shifted left by {@code offset}, and cut off outside [x, x + width]. */
+        void text(Font font, String value, float x, float y, float scale, float width, float offset, int argb);
+
+        void finish();
     }
 
-    private static void vertex(VertexConsumer out, Matrix4f matrix, float x, float y, float z, int rgb, float alpha, float u, float v) {
-        int a = Math.clamp(Math.round(alpha * 255), 0, 255);
-        out.addVertex(matrix, x, y, z)
-                .setColor(CardPainter.red(rgb), CardPainter.green(rgb), CardPainter.blue(rgb), a)
-                .setUv(u, v)
-                .setLight(LightTexture.FULL_BRIGHT);
+    /** Draws into the shared vertex buffers through a pose matrix. Used for cards in the world on every version. */
+    static final class BufferCanvas implements CardCanvas {
+        private final Matrix4f matrix;
+
+        BufferCanvas(Matrix4f matrix) {
+            this.matrix = matrix;
+        }
+
+        @Override
+        public void quad(ResourceLocation texture, float x0, float y0, float x1, float y1, float z, int leftColor, int rightColor, float alpha) {
+            if (alpha < INVISIBLE || x1 <= x0) return;
+            VertexConsumer out = BUFFERS.getBuffer(ClientCompat.cardLayer(texture == null ? CardAssets.white() : texture));
+            vertex(out, x0, y0, z, leftColor, alpha, 0, 0);
+            vertex(out, x0, y1, z, leftColor, alpha, 0, 1);
+            vertex(out, x1, y1, z, rightColor, alpha, 1, 1);
+            vertex(out, x1, y0, z, rightColor, alpha, 1, 0);
+        }
+
+        private void vertex(VertexConsumer out, float x, float y, float z, int rgb, float alpha, float u, float v) {
+            int a = Math.clamp(Math.round(alpha * 255), 0, 255);
+            out.addVertex(matrix, x, y, z)
+                    .setColor(CardPainter.red(rgb), CardPainter.green(rgb), CardPainter.blue(rgb), a)
+                    .setUv(u, v)
+                    .setLight(LightTexture.FULL_BRIGHT);
+        }
+
+        @Override
+        public void text(Font font, String value, float x, float y, float scale, float width, float offset, int argb) {
+            Matrix4f textMatrix = new Matrix4f(matrix).translate(x, y, 0.05f).scale(scale, scale, 1);
+            float available = width / scale;
+            // Route glyphs through ClippedText so letters scrolling past the edge get cut off cleanly.
+            Map<RenderType, ClippedText> clipped = new HashMap<>();
+            MultiBufferSource source = type -> clipped
+                    .computeIfAbsent(type, key -> new ClippedText(null, textMatrix, 0, available))
+                    .target(BUFFERS.getBuffer(type));
+            ClientCompat.drawText(font, value, -offset, argb, source);
+        }
+
+        @Override
+        public void finish() {
+            BUFFERS.endBatch();
+        }
     }
 }

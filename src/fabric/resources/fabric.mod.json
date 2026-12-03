@@ -18,6 +18,7 @@
     "client": ["dev.listeningtags.fabric.FabricClient"],
     "modmenu": ["dev.listeningtags.fabric.ModMenuEntry"]
   },
+  "mixins": [${mixins}],
   "depends": {
     "fabricloader": ">=0.16.0",
     "fabric-api": "*",

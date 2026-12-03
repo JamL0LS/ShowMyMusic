@@ -59,6 +59,18 @@ public final class ClippedText implements VertexConsumer {
         return this;
     }
 
+    //#if MC >= 1.21.11
+    @Override
+    public VertexConsumer setColor(int argb) {
+        return setColor(argb >> 16 & 0xFF, argb >> 8 & 0xFF, argb & 0xFF, argb >>> 24);
+    }
+
+    @Override
+    public VertexConsumer setLineWidth(float width) {
+        return this;
+    }
+    //#endif
+
     @Override
     public VertexConsumer setNormal(float x, float y, float z) {
         return this;

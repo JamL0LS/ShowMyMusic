@@ -227,7 +227,12 @@ public final class ClientMod {
             // Make a fresh world from the title screen, then press its Create button.
             if (mc.screen instanceof net.minecraft.client.gui.screens.TitleScreen && !debugWorldRequested) {
                 debugWorldRequested = true;
-                net.minecraft.client.gui.screens.worldselection.CreateWorldScreen.openFresh(mc, mc.screen);
+                var title = mc.screen;
+                //#if MC >= 1.21.9
+                net.minecraft.client.gui.screens.worldselection.CreateWorldScreen.openFresh(mc, () -> mc.setScreen(title));
+                //#else
+                net.minecraft.client.gui.screens.worldselection.CreateWorldScreen.openFresh(mc, title);
+                //#endif
             } else if (mc.screen instanceof net.minecraft.client.gui.screens.worldselection.CreateWorldScreen screen) {
                 for (var child : screen.children()) {
                     if (child instanceof net.minecraft.client.gui.components.Button button
@@ -242,7 +247,7 @@ public final class ClientMod {
             nextPoll = now + 10_000;
             publish(new Track("Debug Song With A Long Title That Scrolls", "Show My Music", "", Track.STATS_FM, 30_000 + now - debugJoinedAt, 200_000));
         }
-        if (now - debugJoinedAt > 20_000 && mc.options.getCameraType().isFirstPerson()) {
+        if (now - debugJoinedAt > 30_000 && mc.options.getCameraType().isFirstPerson()) {
             mc.options.setCameraType(net.minecraft.client.CameraType.THIRD_PERSON_FRONT);
         }
     }
@@ -364,6 +369,17 @@ public final class ClientMod {
             case HIDE_FOR_OWN_TEAM -> allied;
             case ALWAYS -> false;
         };
+    }
+
+    /**
+     * Draws everyone's cards after the world, working out the camera itself. Used where the loader's render event
+     * doesn't hand over a model-view matrix: it's the inverse of the camera rotation, as Minecraft builds it.
+     */
+    public static void renderWorld() {
+        Minecraft mc = Minecraft.getInstance();
+        net.minecraft.client.Camera camera = mc.gameRenderer.getMainCamera();
+        Matrix4f modelView = new Matrix4f().rotation(camera.rotation().conjugate(new org.joml.Quaternionf()));
+        renderWorld(ClientCompat.cameraPosition(camera), ClientCompat.cameraEntity(camera), mc.getDeltaTracker().getGameTimeDeltaPartialTick(true), modelView);
     }
 
     /**

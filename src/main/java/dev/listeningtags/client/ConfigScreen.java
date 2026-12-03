@@ -74,7 +74,7 @@ public final class ConfigScreen extends ModScreen {
     }
 
     private void initAccount(int half) {
-        addRenderableWidget(CycleButton.builder(Component::literal).withValues(STATS_FM, LAST_FM).withInitialValue(service)
+        addRenderableWidget(ClientCompat.cycle(Component::literal, service).withValues(STATS_FM, LAST_FM)
                 .displayOnlyValue().create(controlX, row("Music service"), controlWidth, 20, Component.literal("Music service"),
                         (button, value) -> {
                             service = value;
@@ -93,7 +93,11 @@ public final class ConfigScreen extends ModScreen {
             EditBox key = new EditBox(font, controlX, row("Last.fm API key"), controlWidth, 20, Component.literal("Last.fm API key"));
             key.setMaxLength(64);
             key.setValue(keyText);
+            //#if MC >= 1.21.9
+            key.addFormatter((value, index) -> Component.literal("*".repeat(value.length())).getVisualOrderText());
+            //#else
             key.setFormatter((value, index) -> Component.literal("*".repeat(value.length())).getVisualOrderText());
+            //#endif
             key.setResponder(value -> keyText = value);
             addRenderableWidget(key);
         }
@@ -118,8 +122,8 @@ public final class ConfigScreen extends ModScreen {
                 .withTooltip(value -> Tooltip.create(Component.literal("When off, the popup slides away 10 seconds after a song starts.")))
                 .create(controlX, row("Keep popup on screen"), controlWidth, 20, Component.literal("Keep popup on screen"),
                         (button, value) -> apply(next -> next.alwaysShowPopup = value)));
-        addRenderableWidget(CycleButton.<Integer>builder(size -> Component.literal(SIZE_NAMES[size])).withValues(0, 1, 2)
-                .withInitialValue(settings.popupSize).displayOnlyValue()
+        addRenderableWidget(ClientCompat.<Integer>cycle(size -> Component.literal(SIZE_NAMES[size]), settings.popupSize).withValues(0, 1, 2)
+                .displayOnlyValue()
                 .create(controlX, row("Popup size"), controlWidth, 20, Component.literal("Popup size"),
                         (button, value) -> apply(next -> next.popupSize = value)));
         button("Adjust Popup Position", b -> minecraft.setScreen(new PopupPositionScreen(this)), left, nextRow, right - left);
@@ -131,8 +135,8 @@ public final class ConfigScreen extends ModScreen {
                         (button, value) -> apply(next -> next.showOthers = value)));
         int distance = 0;
         for (int i = 0; i < DISTANCES.length; i++) if (DISTANCES[i] == settings.cardDistance) distance = i;
-        addRenderableWidget(CycleButton.<Integer>builder(i -> Component.literal(DISTANCES[i] == 0 ? "No limit" : DISTANCES[i] + " blocks"))
-                .withValues(0, 1, 2, 3, 4).withInitialValue(distance).displayOnlyValue()
+        addRenderableWidget(ClientCompat.<Integer>cycle(i -> Component.literal(DISTANCES[i] == 0 ? "No limit" : DISTANCES[i] + " blocks"), distance)
+                .withValues(0, 1, 2, 3, 4).displayOnlyValue()
                 .withTooltip(value -> Tooltip.create(Component.literal("How far away other players' cards are shown.")))
                 .create(controlX, row("Card view distance"), controlWidth, 20, Component.literal("Card view distance"),
                         (button, value) -> apply(next -> next.cardDistance = DISTANCES[value])));
