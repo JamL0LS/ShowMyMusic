@@ -13,11 +13,13 @@ import net.minecraft.world.level.saveddata.SavedData;
 /** Everyone's listening stats, saved with the world as data/listeningtags_stats.dat (gzip NBT). */
 public final class Stats extends SavedData {
     final Map<UUID, PlayerStats> players = new HashMap<>();
+    /** Not saved: whether this server's pre-26.1 stats file was looked for yet. */
+    private boolean legacyChecked;
 
     //#if MC >= 1.21.5
     private static final net.minecraft.world.level.saveddata.SavedDataType<Stats> TYPE = new net.minecraft.world.level.saveddata.SavedDataType<>(
             //#if MC >= 26.1
-            Compat.id("stats"), // shortcut: 26.1 keeps saved data per namespace (data/listeningtags/stats.dat); stats from older worlds aren't carried over
+            Compat.id("stats"), // 26.1 keeps saved data per namespace; importLegacy reads the old file once
             //#else
             "listeningtags_stats",
             //#endif
@@ -25,13 +27,37 @@ public final class Stats extends SavedData {
     //#endif
 
     public static Stats get(MinecraftServer server) {
-        //#if MC >= 1.21.5
+        //#if MC >= 26.1
+        Stats stats = server.overworld().getDataStorage().computeIfAbsent(TYPE);
+        if (!stats.legacyChecked) {
+            stats.legacyChecked = true;
+            importLegacy(server.getWorldPath(net.minecraft.world.level.storage.LevelResource.DATA).resolve("listeningtags_stats.dat"), stats);
+        }
+        return stats;
+        //#elseif MC >= 1.21.5
         return server.overworld().getDataStorage().computeIfAbsent(TYPE);
         //#else
         return server.overworld().getDataStorage().computeIfAbsent(
                 new SavedData.Factory<>(Stats::new, (tag, registries) -> load(tag), null), "listeningtags_stats");
         //#endif
     }
+
+    //#if MC >= 26.1
+    /**
+     * Worlds from 1.21.x keep stats in data/listeningtags_stats.dat, which 26.1's world upgrade leaves where it is.
+     * Read it while there are no new stats yet. The old file is left alone, so a crash before the next save loses nothing.
+     */
+    static void importLegacy(java.nio.file.Path old, Stats stats) {
+        if (!stats.players.isEmpty() || !java.nio.file.Files.exists(old)) return;
+        try {
+            CompoundTag file = net.minecraft.nbt.NbtIo.readCompressed(old, net.minecraft.nbt.NbtAccounter.unlimitedHeap());
+            stats.players.putAll(load(Compat.getCompound(file, "data")).players);
+            stats.setDirty();
+        } catch (java.io.IOException e) {
+            com.mojang.logging.LogUtils.getLogger().error("Show My Music couldn't read the old stats file {}", old, e);
+        }
+    }
+    //#endif
 
     public PlayerStats of(UUID player, String name) {
         PlayerStats stats = players.computeIfAbsent(player, id -> new PlayerStats());
@@ -65,7 +91,7 @@ public final class Stats extends SavedData {
     }
     //#endif
 
-    private CompoundTag write(CompoundTag tag) {
+    CompoundTag write(CompoundTag tag) {
         players.forEach((id, stats) -> tag.put(id.toString(), stats.save()));
         return tag;
     }

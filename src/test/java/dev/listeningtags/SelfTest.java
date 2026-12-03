@@ -94,6 +94,9 @@ public final class SelfTest {
             check(art.getWidth() == 104, "live album image decoded");
             System.out.println("Live stats.fm verified: " + live.title() + " / " + live.artist());
         }
+        //#if MC >= 26.1
+        legacyImportCheck();
+        //#endif
         System.out.println("All listening, privacy, parser, color and marquee checks passed.");
     }
     /** A song whose position isn't reported (like Last.fm). */
@@ -298,6 +301,24 @@ public final class SelfTest {
         state.update(Track.EMPTY, 14000);
         check(state.positionAt(14500) == -1 && state.previousPositionAt(14500) == 13500, "outgoing song keeps its clock during the fade");
     }
+    //#if MC >= 26.1
+    /** A 1.21.x stats file is read into empty 26.1 stats, and ignored once there are new stats. */
+    private static void legacyImportCheck() throws Exception {
+        var dir = java.nio.file.Files.createTempDirectory("smm-legacy");
+        var old = dir.resolve("listeningtags_stats.dat");
+        Stats saved = new Stats();
+        saved.of(java.util.UUID.randomUUID(), "Alex").totalPlays = 3;
+        var file = new net.minecraft.nbt.CompoundTag();
+        file.put("data", saved.write(new net.minecraft.nbt.CompoundTag()));
+        net.minecraft.nbt.NbtIo.writeCompressed(file, old);
+        Stats fresh = new Stats();
+        Stats.importLegacy(old, fresh);
+        check(fresh.players.size() == 1 && fresh.players.values().iterator().next().totalPlays == 3, "old stats file imported");
+        Stats.importLegacy(old, fresh);
+        check(fresh.players.size() == 1, "old stats file not imported twice");
+    }
+    //#endif
+
     private static void clipCheck() {
         float[][] result = new float[4][4];
         var sink = new com.mojang.blaze3d.vertex.VertexConsumer() {

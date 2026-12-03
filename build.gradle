@@ -83,6 +83,13 @@ static String preprocess(String text, String mc, String loader, Map<String, Stri
     return out.toString()
 }
 
+// Self-check: nested blocks must pick the branch for each version (an inner block once read the outer one's state).
+[['1.21.2', 'old'], ['1.21.5', 'mid'], ['26.1', 'new']].each { mc, expected ->
+    String sample = "//#if MC >= 1.21.5\n//#if MC >= 26.1\nnew\n//#else\nmid\n//#endif\n//#else\nold\n//#endif"
+    String got = preprocess(sample, mc, 'fabric', [:], 'self-check').trim()
+    if (got != expected) throw new GradleException("Preprocessor picked '$got' instead of '$expected' for $mc")
+}
+
 subprojects { p ->
     def (String loader, String mc) = p.name.split('-', 2) as List
     boolean unobfuscated = compareVersions(mc, '26.1') >= 0

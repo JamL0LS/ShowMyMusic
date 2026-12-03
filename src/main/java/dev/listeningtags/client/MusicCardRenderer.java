@@ -304,14 +304,10 @@ public final class MusicCardRenderer {
         public void quad(ResourceLocation texture, float x0, float y0, float x1, float y1, float z, int leftColor, int rightColor, float alpha) {
             if (alpha < INVISIBLE || x1 <= x0) return;
             VertexConsumer out = BUFFERS.getBuffer(ClientCompat.cardLayer(texture == null ? CardAssets.white() : texture));
-            vertex(out, x0, y0, z, leftColor, alpha, 0, 0);
-            vertex(out, x0, y1, z, leftColor, alpha, 0, 1);
-            vertex(out, x1, y1, z, rightColor, alpha, 1, 1);
-            vertex(out, x1, y0, z, rightColor, alpha, 1, 0);
-        }
-
-        private void vertex(VertexConsumer out, float x, float y, float z, int rgb, float alpha, float u, float v) {
-            MusicCardRenderer.vertex(out, matrix, x, y, z, rgb, alpha, u, v);
+            vertex(out, matrix, x0, y0, z, leftColor, alpha, 0, 0);
+            vertex(out, matrix, x0, y1, z, leftColor, alpha, 0, 1);
+            vertex(out, matrix, x1, y1, z, rightColor, alpha, 1, 1);
+            vertex(out, matrix, x1, y0, z, rightColor, alpha, 1, 0);
         }
 
         @Override

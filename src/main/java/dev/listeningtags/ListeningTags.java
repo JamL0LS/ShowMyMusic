@@ -55,12 +55,12 @@ public final class ListeningTags {
         }
         if (++window[1] > STATS_REQUESTS_PER_WINDOW) return;
 
-        Stats stats = Stats.get(server(player));
+        Stats stats = Stats.get(Compat.server(player));
         if (request.historyOf() != null) {
             sendToPlayer.accept(player, new StatsPackets.History(request.historyOf(), stats.history(request.historyOf())));
         } else {
             int days = Math.clamp(request.days(), 0, PlayerStats.LOG_DAYS);
-            var online = server(player).getPlayerList();
+            var online = Compat.server(player).getPlayerList();
             sendToPlayer.accept(player, new StatsPackets.Summary(days, stats.summary(days, now, id -> online.getPlayer(id) != null)));
         }
     }
@@ -70,9 +70,9 @@ public final class ListeningTags {
         Track track = packet.track().sanitized();
 
         if (!track.active()) {
-            PlayerStats stats = Stats.get(server(player)).players.get(id);
+            PlayerStats stats = Stats.get(Compat.server(player)).players.get(id);
             if (stats != null) stats.stopped();
-            if (tracks.remove(id) != null) broadcast(server(player), SongPacket.clear(id));
+            if (tracks.remove(id) != null) broadcast(Compat.server(player), SongPacket.clear(id));
             return;
         }
 
@@ -80,17 +80,17 @@ public final class ListeningTags {
         if (now - lastUpdate.getOrDefault(id, 0L) < MIN_UPDATE_GAP_MS) return;
         lastUpdate.put(id, now);
         tracks.put(id, new TimedTrack(track, now));
-        Stats stats = Stats.get(server(player));
+        Stats stats = Stats.get(Compat.server(player));
         PlayerStats playerStats = stats.of(id, Compat.name(player));
         int changes = playerStats.changes;
         playerStats.heard(track, now, ticks);
         stats.setDirty();
         if (playerStats.changes != changes) {
-            for (ServerPlayer other : server(player).getPlayerList().getPlayers()) {
+            for (ServerPlayer other : Compat.server(player).getPlayerList().getPlayers()) {
                 if (playerHasChannel.test(other, StatsPackets.Changed.TYPE)) sendToPlayer.accept(other, StatsPackets.Changed.INSTANCE);
             }
         }
-        broadcast(server(player), new SongPacket(id, track));
+        broadcast(Compat.server(player), new SongPacket(id, track));
     }
 
     /** Catches a newly joined player up on what everyone else is playing. */
@@ -110,9 +110,9 @@ public final class ListeningTags {
         tracks.remove(id);
         lastUpdate.remove(id);
         statsRequests.remove(id);
-        PlayerStats stats = Stats.get(server(player)).players.get(id);
+        PlayerStats stats = Stats.get(Compat.server(player)).players.get(id);
         if (stats != null) stats.stopped();
-        broadcast(server(player), SongPacket.clear(id));
+        broadcast(Compat.server(player), SongPacket.clear(id));
     }
 
     public void onTick(MinecraftServer server) {
@@ -129,10 +129,6 @@ public final class ListeningTags {
         tracks.clear();
         lastUpdate.clear();
         statsRequests.clear();
-    }
-
-    private static MinecraftServer server(ServerPlayer player) {
-        return Compat.server(player);
     }
 
     private static void send(ServerPlayer player, SongPacket packet) {
