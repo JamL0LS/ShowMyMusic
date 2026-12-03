@@ -379,7 +379,12 @@ public final class ClientMod {
         Minecraft mc = Minecraft.getInstance();
         net.minecraft.client.Camera camera = mc.gameRenderer.getMainCamera();
         Matrix4f modelView = new Matrix4f().rotation(camera.rotation().conjugate(new org.joml.Quaternionf()));
-        renderWorld(ClientCompat.cameraPosition(camera), ClientCompat.cameraEntity(camera), mc.getDeltaTracker().getGameTimeDeltaPartialTick(true), modelView);
+        //#if MC >= 1.21.2
+        float partialTick = mc.getDeltaTracker().getGameTimeDeltaPartialTick(true);
+        //#else
+        float partialTick = mc.getTimer().getGameTimeDeltaPartialTick(true);
+        //#endif
+        renderWorld(ClientCompat.cameraPosition(camera), ClientCompat.cameraEntity(camera), partialTick, modelView);
     }
 
     /**

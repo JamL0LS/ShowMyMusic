@@ -16,14 +16,23 @@ import net.neoforged.neoforge.client.event.RenderGuiEvent;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import net.neoforged.neoforge.client.gui.IConfigScreenFactory;
 import net.neoforged.neoforge.common.NeoForge;
-import net.neoforged.neoforge.network.PacketDistributor;
 
 /** NeoForge client entry point: registers keys, commands and render hooks for the shared client logic. */
 @Mod(value = ListeningTags.ID, dist = Dist.CLIENT)
 public final class NeoForgeClient {
     public NeoForgeClient(IEventBus bus, ModContainer container) {
         ClientMod.init();
-        ClientMod.sendToServer = PacketDistributor::sendToServer;
+        //#if MC >= 1.21.7
+        ClientMod.sendToServer = net.neoforged.neoforge.client.network.ClientPacketDistributor::sendToServer;
+        bus.addListener((net.neoforged.neoforge.client.network.event.RegisterClientPayloadHandlersEvent event) -> {
+            event.register(dev.listeningtags.ListeningTags.SongPacket.TYPE, (packet, context) -> ListeningTags.clientReceiver.accept(packet));
+            event.register(dev.listeningtags.StatsPackets.Summary.TYPE, (packet, context) -> ListeningTags.clientStatsSummary.accept(packet));
+            event.register(dev.listeningtags.StatsPackets.History.TYPE, (packet, context) -> ListeningTags.clientStatsHistory.accept(packet));
+            event.register(dev.listeningtags.StatsPackets.Changed.TYPE, (packet, context) -> ListeningTags.clientStatsChanged.run());
+        });
+        //#else
+        ClientMod.sendToServer = net.neoforged.neoforge.network.PacketDistributor::sendToServer;
+        //#endif
         ClientMod.serverHasChannel = type -> {
             var connection = net.minecraft.client.Minecraft.getInstance().getConnection();
             return connection != null && connection.hasChannel(type);
@@ -43,10 +52,22 @@ public final class NeoForgeClient {
         NeoForge.EVENT_BUS.addListener((ClientPlayerNetworkEvent.LoggingIn event) -> ClientMod.onJoin());
         NeoForge.EVENT_BUS.addListener((ClientPlayerNetworkEvent.LoggingOut event) -> ClientMod.onLeave());
         NeoForge.EVENT_BUS.addListener((RenderGuiEvent.Post event) -> ClientMod.renderHud(event.getGuiGraphics()));
+        //#if MC >= 26.2
+        // 26.2 dropped immediate drawing, so cards are submitted with the rest of the level there.
+        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.client.event.SubmitCustomGeometryEvent event) -> {
+            dev.listeningtags.client.MusicCardRenderer.collector = event.getSubmitNodeCollector();
+            ClientMod.renderWorld();
+            dev.listeningtags.client.MusicCardRenderer.collector = null;
+        });
+        //#elseif MC >= 1.21.6
+        // From 1.21.6 each stage is its own event; AfterLevel comes after clouds and weather.
+        NeoForge.EVENT_BUS.addListener((RenderLevelStageEvent.AfterLevel event) -> ClientMod.renderWorld());
+        //#else
         NeoForge.EVENT_BUS.addListener((RenderLevelStageEvent event) -> {
             if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_LEVEL) return;
             ClientMod.renderWorld(event.getCamera().getPosition(), event.getCamera().getEntity(),
                     event.getPartialTick().getGameTimeDeltaPartialTick(true), event.getModelViewMatrix());
         });
+        //#endif
     }
 }
