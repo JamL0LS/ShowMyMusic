@@ -46,6 +46,16 @@ To use Last.fm, paste your profile link or just your username. Your music app ha
 
 Neither service needs an API key or password.
 
+### Not on Spotify?
+
+stats.fm's live song only works with Spotify. For other apps, pick Last.fm in the mod and get your app to send what you're playing to Last.fm:
+
+- **TIDAL:** turn on Last.fm scrobbling in TIDAL's settings.
+- **YouTube Music:** it can't do this on its own. Use the free [Web Scrobbler](https://web-scrobbler.com/) browser extension on desktop, or [Pano Scrobbler](https://github.com/kawaiiDango/pano-scrobbler) on Android.
+- **Apple Music, Deezer, SoundCloud and others:** use the app's own Last.fm option if it has one, or one of the scrobblers above.
+
+Once your Last.fm profile shows the song as "Scrobbling now", the mod will pick it up.
+
 ## Versions
 
 Fabric: Minecraft 1.21.2 to 26.3. Fabric builds need Fabric API, and Mod Menu is optional.
