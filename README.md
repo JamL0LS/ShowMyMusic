@@ -46,6 +46,14 @@ To use Last.fm, paste your profile link or just your username. Your music app ha
 
 Neither service needs an API key or password.
 
+## Versions
+
+Fabric: Minecraft 1.21.2 to 26.3. Fabric builds need Fabric API, and Mod Menu is optional.
+
+NeoForge: Minecraft 1.21.1 to 26.3.
+
+Each Minecraft version has its own jar, named like `show-my-music-fabric-1.21.4-1.4.5.jar`. Use the one that matches your game and loader. On a server, players without the mod can still join.
+
 ## Getting started
 
 1. In a world, type `/showmymusic`.
@@ -81,6 +89,16 @@ You can bind a key to each one under **Options → Controls → Key Binds → Sh
 ## Privacy
 
 The server only gets the song title, artist and cover link you're sharing. It never sees your password, your API keys, or your stats.fm or Last.fm username. Turn off **Share my music** and nothing is sent. Your card is also cleared when you leave the server.
+
+## Building
+
+You need Java 25 to run Gradle and build the 26.x versions, and Java 21 for the 1.21.x versions. Build one version with:
+
+```bash
+./gradlew :fabric-1.21.4:build
+```
+
+The jar ends up in `versions/fabric-1.21.4/build/libs/`. Each folder under `versions/` is one loader and Minecraft version. Shared code lives in `src/main`, and the loader entry points live in `src/fabric` and `src/neoforge`. Code that differs between versions uses `//#if MC >= 1.21.5` style blocks, which `build.gradle` resolves before compiling.
 
 ## License
 
