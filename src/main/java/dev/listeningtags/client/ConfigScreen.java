@@ -20,7 +20,7 @@ import net.minecraft.util.FormattedCharSequence;
  * (Save & connect, Done or Esc); Display changes apply and save as soon as they're clicked.
  */
 public final class ConfigScreen extends ModScreen {
-    private static final int ROW = 24, MUTED = 0x8A90A0, GOOD = 0x92DBAF, WARN = 0xE7C57E, BAD = 0xFFAAAA;
+    private static final int ROW = 24, MUTED = 0xFF8A90A0, GOOD = 0xFF92DBAF, WARN = 0xFFE7C57E, BAD = 0xFFFFAAAA;
     private static final String[] SIZE_NAMES = {"Small", "Normal", "Large"};
     private static final int[] DISTANCES = {16, 32, 64, 128, 0};
 

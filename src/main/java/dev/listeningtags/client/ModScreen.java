@@ -6,7 +6,8 @@ import net.minecraft.network.chat.Component;
 
 /** Base for the mod's settings screens: returns to the previous screen and doesn't pause the game. */
 abstract class ModScreen extends Screen {
-    protected static final int TITLE_COLOR = 0xFFFFFF, LABEL_COLOR = 0xCDD2E2;
+    // Text colors need their alpha byte: since 1.21.6 a color like 0xFFFFFF counts as fully transparent.
+    protected static final int TITLE_COLOR = 0xFFFFFFFF, LABEL_COLOR = 0xFFCDD2E2;
     private final Screen parent;
 
     protected ModScreen(String title, Screen parent) {
@@ -39,14 +40,19 @@ abstract class ModScreen extends Screen {
     }
 
     //#if MC >= 1.21.9
+    /** The hooks use 0 for the left button. 26.3's SDL input calls it 1, so map it through InputConstants. */
+    private static int button(net.minecraft.client.input.MouseButtonEvent event) {
+        return event.button() == com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT ? 0 : event.button() + 1;
+    }
+
     @Override
     public boolean mouseClicked(net.minecraft.client.input.MouseButtonEvent event, boolean doubleClick) {
-        return super.mouseClicked(event, doubleClick) || onMouseClick(event.x(), event.y(), event.button());
+        return super.mouseClicked(event, doubleClick) || onMouseClick(event.x(), event.y(), button(event));
     }
 
     @Override
     public boolean mouseDragged(net.minecraft.client.input.MouseButtonEvent event, double dragX, double dragY) {
-        return onMouseDrag(event.x(), event.y(), event.button()) || super.mouseDragged(event, dragX, dragY);
+        return onMouseDrag(event.x(), event.y(), button(event)) || super.mouseDragged(event, dragX, dragY);
     }
 
     @Override

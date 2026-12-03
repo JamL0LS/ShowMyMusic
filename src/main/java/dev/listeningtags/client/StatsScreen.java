@@ -26,7 +26,7 @@ import net.minecraft.sounds.SoundEvents;
 /** /showallmusic: everyone's listening stats on this server, as an expandable player list or a leaderboard. */
 public final class StatsScreen extends ModScreen {
     private static final int ROW = 20, LINE = 12, SONG = 14, GAP = 2, SCROLLBAR = 6;
-    private static final int MUTED = 0x8A90A0, ONLINE = 0x55FF55, GOLD = 0xFFD700, SILVER = 0xC0C0C0, BRONZE = 0xCD7F32;
+    private static final int MUTED = 0xFF8A90A0, ONLINE = 0xFF55FF55, GOLD = 0xFFFFD700, SILVER = 0xFFC0C0C0, BRONZE = 0xFFCD7F32;
     private static final int[] RANGE_DAYS = {7, 30, 182, 365, 0};
     private static final String[] RANGE_NAMES = {"1 week", "1 month", "6 months", "1 year", "All time"};
     private static final String[] SORT_NAMES = {"Listening time", "Different songs", "Top artist"};

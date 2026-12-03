@@ -78,7 +78,7 @@ final class PopupPositionScreen extends ModScreen {
 
         super.render(graphics, mouseX, mouseY, partialTick);
         String hint = error.isEmpty() ? "Drag up or down to move the popup. Scroll or use the arrow keys for small steps." : error;
-        graphics.drawCenteredString(font, hint, width / 2, height - 42, error.isEmpty() ? TITLE_COLOR : 0xFFAAAA);
+        graphics.drawCenteredString(font, hint, width / 2, height - 42, error.isEmpty() ? TITLE_COLOR : 0xFFFFAAAA);
     }
 
     @Override

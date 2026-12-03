@@ -47,7 +47,9 @@ public final class MusicCardRenderer {
         float t = state.amount(now, CardAssets.get(state.current.artwork()).ready());
         Matrix4f matrix = new Matrix4f(pose).translate(-WIDTH / 2f, -HEIGHT + state.entranceOffset(t), 0);
         //#if MC >= 26.2
-        drawTransition(state, new SubmitCanvas(matrix), now, true);
+        SubmitCanvas canvas = new SubmitCanvas(matrix);
+        if (t > 0.5f) canvas.depthPlate();
+        drawTransition(state, canvas, now, true);
         //#else
         drawTransition(state, new BufferCanvas(matrix), now, true);
         //#endif
@@ -289,6 +291,22 @@ public final class MusicCardRenderer {
 
         @Override
         public void finish() {}
+
+        /**
+         * The card's layers don't write depth, and from 26.2 they're drawn before clouds and translucent mobs, which
+         * then cover them. A nearly invisible plate inside the card's outline writes depth first, so whatever is behind
+         * the card stays behind it. It uses normal depth testing, so blocks in front still hide the plate.
+         */
+        void depthPlate() {
+            // 0.12 alpha: just over the text shader's discard cutoff, so it still writes depth.
+            collector.order(order++).submitCustomGeometry(IDENTITY, net.minecraft.client.renderer.rendertype.RenderTypes.text(CardAssets.white()),
+                    (pose, out) -> {
+                        vertex(out, matrix, BEVEL, BEVEL, 0, 0, 0.12f, 0, 0);
+                        vertex(out, matrix, BEVEL, HEIGHT - BEVEL, 0, 0, 0.12f, 0, 1);
+                        vertex(out, matrix, WIDTH - BEVEL, HEIGHT - BEVEL, 0, 0, 0.12f, 1, 1);
+                        vertex(out, matrix, WIDTH - BEVEL, BEVEL, 0, 0, 0.12f, 1, 0);
+                    });
+        }
     }
     //#else
 
