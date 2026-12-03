@@ -6,6 +6,11 @@ pluginManagement {
     }
 }
 
+plugins {
+    // Downloads the Java 21 or 25 a version needs if it isn't installed.
+    id 'org.gradle.toolchains.foojay-resolver-convention' version '1.0.0'
+}
+
 rootProject.name = 'show-my-music'
 
 // One subproject per loader and Minecraft version, e.g. versions/fabric-1.21.4. Its gradle.properties holds the

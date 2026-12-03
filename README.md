@@ -92,7 +92,7 @@ The server only gets the song title, artist and cover link you're sharing. It ne
 
 ## Building
 
-You need Java 25 to run Gradle and build the 26.x versions, and Java 21 for the 1.21.x versions. Build one version with:
+You need Java 25 to run Gradle. If Java 21 isn't installed, Gradle downloads it for the 1.21.x versions. Build one version with:
 
 ```bash
 ./gradlew :fabric-1.21.4:build

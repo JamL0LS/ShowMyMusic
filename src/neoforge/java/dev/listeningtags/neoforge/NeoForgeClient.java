@@ -62,6 +62,11 @@ public final class NeoForgeClient {
         //#elseif MC >= 1.21.6
         // From 1.21.6 each stage is its own event; AfterLevel comes after clouds and weather.
         NeoForge.EVENT_BUS.addListener((RenderLevelStageEvent.AfterLevel event) -> ClientMod.renderWorld());
+        //#elseif MC >= 1.21.2
+        // The event's model-view matrix doesn't place the card on 1.21.2, so let ClientMod work it out from the camera.
+        NeoForge.EVENT_BUS.addListener((RenderLevelStageEvent event) -> {
+            if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_LEVEL) ClientMod.renderWorld();
+        });
         //#else
         NeoForge.EVENT_BUS.addListener((RenderLevelStageEvent event) -> {
             if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_LEVEL) return;
