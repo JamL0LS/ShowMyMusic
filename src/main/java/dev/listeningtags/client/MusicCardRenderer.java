@@ -47,9 +47,7 @@ public final class MusicCardRenderer {
         float t = state.amount(now, CardAssets.get(state.current.artwork()).ready());
         Matrix4f matrix = new Matrix4f(pose).translate(-WIDTH / 2f, -HEIGHT + state.entranceOffset(t), 0);
         //#if MC >= 26.2
-        SubmitCanvas canvas = new SubmitCanvas(matrix);
-        if (t > 0.5f) canvas.depthPlate();
-        drawTransition(state, canvas, now, true);
+        drawTransition(state, new SubmitCanvas(matrix), now, true);
         //#else
         drawTransition(state, new BufferCanvas(matrix), now, true);
         //#endif
@@ -129,6 +127,10 @@ public final class MusicCardRenderer {
         // Song-to-song changes keep the card solid. Starting or stopping fades the whole card.
         float opacity = fadingOut && fadingIn ? 1 : fadingIn ? t : 1 - t;
         if (opacity < INVISIBLE) return;
+        //#if MC >= 26.2
+        // Based on how solid the card is, not on t: t restarts at 0 on a song change while the card stays solid.
+        if (canvas instanceof SubmitCanvas submit && opacity > 0.5f) submit.depthPlate();
+        //#endif
 
         try {
             int oldColor = fadingOut ? previous.color : current.background(now, state.changedAt);
