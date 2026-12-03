@@ -201,7 +201,9 @@ subprojects { p ->
     def gatewayUrl = providers.environmentVariable('SHOW_MY_MUSIC_GATEWAY_URL')
             .orElse('https://show-my-music-lastfm.show-my-music-lastfm-gateway.workers.dev')
     def metadata = [version: rootProject.mod_version, minecraft: mc, java: javaVersion, mixins: mixins,
-                    neoforge: p.findProperty('neoforge_version') ?: '']
+                    neoforge: p.findProperty('neoforge_version') ?: '',
+                    // NeoForge for 26.2 warns about logoFile on the loading screen; iconFile is its square-icon key.
+                    iconKey: compareVersions(mc, '26.2') >= 0 ? 'iconFile' : 'logoFile']
     tasks.named('processResources') {
         inputs.property('lastfmGatewayUrl', gatewayUrl)
         inputs.properties(metadata)
