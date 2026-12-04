@@ -36,6 +36,7 @@ public final class SelfTest {
         check(!MusicApi.lastfm(JsonParser.parseString(lastfm.replace("true", "false")).getAsJsonObject()).active(), "never present old scrobbles as live");
         Track gatewayArt = MusicApi.gateway(JsonParser.parseString("{\"active\":true,\"title\":\"T\",\"artwork\":\"https://lastfm-img.freetls.fastly.net/i/u/300x300/a.png\"}").getAsJsonObject()).sanitized();
         check(gatewayArt.artwork().equals("https://lastfm.freetls.fastly.net/i/u/300x300/a.png"), "dead Last.fm image host is rewritten");
+        check(MusicApi.lastfmImage("https://lastfm.freetls.fastly.net/i/u/300x300/2a96cbd8b46e442fc41c2b86b821562f.png").isEmpty(), "Last.fm's no-cover star is treated as no artwork");
         check(Track.safeArtwork("https://i.scdn.co.evil.test/image").isEmpty(), "artwork host boundary");
         check(Track.safeArtwork("https://127.0.0.1/image").isEmpty(), "local address rejected");
         check(Track.safeArtwork("https://i.scdn.co:444/image").isEmpty(), "nonstandard port rejected");

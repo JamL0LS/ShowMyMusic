@@ -175,8 +175,15 @@ public final class MusicApi {
         return JsonParser.parseString(body).getAsJsonObject();
     }
 
-    /** Last.fm sometimes links covers on lastfm-img.freetls.fastly.net, which 404s; the same path works on lastfm.freetls.fastly.net. */
+    /** Last.fm's grey star, sent instead of a cover when it has none for the track. */
+    private static final String LASTFM_NO_COVER = "2a96cbd8b46e442fc41c2b86b821562f";
+
+    /**
+     * Last.fm sometimes links covers on lastfm-img.freetls.fastly.net, which 404s; the same path works on
+     * lastfm.freetls.fastly.net. Its "no cover" star becomes no artwork, so the card shows its own placeholder.
+     */
     static String lastfmImage(String url) {
+        if (url.contains(LASTFM_NO_COVER)) return "";
         return url.replace("://lastfm-img.freetls.fastly.net/", "://lastfm.freetls.fastly.net/");
     }
 
