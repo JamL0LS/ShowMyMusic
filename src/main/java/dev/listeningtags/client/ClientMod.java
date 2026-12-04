@@ -127,6 +127,12 @@ public final class ClientMod {
     }
 
     public static void onLeave() {
+        // Fabric reports a disconnect on the network thread, but textures can only be freed on the render thread.
+        Minecraft mc = Minecraft.getInstance();
+        if (!mc.isSameThread()) {
+            mc.execute(ClientMod::onLeave);
+            return;
+        }
         generation++;
         emptyPolls = 0;
         nextPoll = 0;
