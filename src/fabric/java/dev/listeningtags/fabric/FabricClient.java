@@ -43,19 +43,15 @@ public final class FabricClient implements ClientModInitializer {
         net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback.EVENT.register((graphics, tickCounter) -> ClientMod.renderHud(graphics));
         //#endif
 
-        // From 1.21.9 Fabric API's last world event runs before clouds and weather, which then cover the cards, so
-        // LevelRendererMixin hooks the end of the level render instead.
-        // 26.2 dropped immediate drawing, so cards are submitted with the rest of the level there.
+        // Fabric API's last world event runs before clouds and weather, which then cover the cards. Up to 26.1,
+        // LevelRendererMixin hooks the end of the level render instead; 26.2 dropped immediate drawing, so cards are
+        // submitted with the rest of the level there.
         //#if MC >= 26.2
         net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents.COLLECT_SUBMITS.register(context -> {
             dev.listeningtags.client.MusicCardRenderer.collector = context.submitNodeCollector();
             ClientMod.renderWorld();
             dev.listeningtags.client.MusicCardRenderer.collector = null;
         });
-        //#elseif MC < 1.21.9
-        // The event's position matrix makes the card swing away while the camera turns, so ClientMod works the
-        // camera out itself, the same way as on newer versions.
-        net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents.LAST.register(context -> ClientMod.renderWorld());
         //#endif
     }
 }

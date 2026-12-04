@@ -148,7 +148,7 @@ subprojects { p ->
         swaps['gameRenderer.getMainCamera'] = 'gameRenderer.mainCamera'
     }
     if (compareVersions(mc, '26.3') >= 0) swaps['InputConstants.Type.KEYSYM'] = 'InputConstants.Type.KEYBOARD'
-    String mixins = compareVersions(mc, '1.21.9') >= 0 && compareVersions(mc, '26.2') < 0 && loader == 'fabric' ? '"listeningtags.mixins.json"' : ''
+    String mixins = compareVersions(mc, '26.2') < 0 && loader == 'fabric' ? '"listeningtags.mixins.json"' : ''
 
     def preprocessTask = { String name, List<File> sources ->
         def output = layout.buildDirectory.dir("preprocessed/$name")
