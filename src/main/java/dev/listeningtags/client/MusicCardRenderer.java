@@ -162,6 +162,9 @@ public final class MusicCardRenderer {
             canvas.quad(null, x0, inset, x1, HEIGHT - inset, 0, left, right, opacity);
         }
         float frameAlpha = opacity * 0.35f;
+        // Draw the background now: before 1.21.5 the buffer sorts quads by distance from the camera, which can put
+        // background strips over the frame and the placeholder note.
+        canvas.flush();
         fill(canvas, 12, 12, 120, 14, 0, WHITE, frameAlpha);   // top
         fill(canvas, 12, 118, 120, 120, 0, WHITE, frameAlpha); // bottom
         fill(canvas, 12, 14, 14, 118, 0, WHITE, frameAlpha);   // left
@@ -246,6 +249,9 @@ public final class MusicCardRenderer {
         void text(Font font, String value, float x, float y, float scale, float width, float offset, int argb);
 
         void finish();
+
+        /** Draws what has been added so far, so later layers go on top of it. */
+        default void flush() {}
     }
 
     private static void vertex(VertexConsumer out, Matrix4f matrix, float x, float y, float z, int rgb, float alpha, float u, float v) {
@@ -350,6 +356,11 @@ public final class MusicCardRenderer {
 
         @Override
         public void finish() {
+            BUFFERS.endBatch();
+        }
+
+        @Override
+        public void flush() {
             BUFFERS.endBatch();
         }
     }

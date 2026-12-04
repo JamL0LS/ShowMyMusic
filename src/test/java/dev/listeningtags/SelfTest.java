@@ -119,9 +119,9 @@ public final class SelfTest {
         p.heard(a, t0 + 20_000, 10_000);
         check(p.recent.isEmpty(), "not in recent songs before 30 s heard");
         for (long t = 30_000; t <= 80_000; t += 10_000) p.heard(a, t0 + t, t);
-        check(p.totalPlays == 0 && p.totalMs == 80_000 && p.recent.size() == 1, "in recent songs after 30 s, no play before 90% heard");
+        check(p.totalPlays == 0 && p.totalMs == 80_000 && p.recent.size() == 1, "in recent songs after 30 s, no play before 90% heard less Last.fm's delay");
         p.heard(a, t0 + 90_000, 90_000);
-        check(p.totalPlays == 1 && p.recent.size() == 1 && p.recent.peekFirst().started() == t0, "play counts at 90% heard, listed once");
+        check(p.totalPlays == 1 && p.recent.size() == 1 && p.recent.peekFirst().started() == t0, "Last.fm play counts at 90% less its 15 s delay, listed once");
         check(p.changes == 2, "one change notice for joining recent songs and one for the play");
         p.heard(a, t0 + 200_000, 200_000);
         check(p.totalMs == 120_000, "gaps capped at 30 s");
@@ -132,6 +132,12 @@ public final class SelfTest {
         p.stopped();
         p.heard(a, t0 + 620_000, 620_000);
         check(p.totalMs == 520_000, "music stopping resets the gap clock");
+        PlayerStats lastfmLag = new PlayerStats();
+        Track noName = song("No Name", "Superbloom", 145_000);
+        for (long t = 0; t <= 120_000; t += 10_000) lastfmLag.heard(noName, t0 + t, t);
+        check(lastfmLag.totalPlays == 0, "a 2:25 Last.fm song isn't counted 25 s before its end");
+        lastfmLag.heard(noName, t0 + 130_000, 130_000);
+        check(lastfmLag.totalPlays == 1, "a 2:25 Last.fm song counts when it shows up 15 s late");
 
         PlayerStats skip = new PlayerStats();
         for (long t = 0; t <= 50_000; t += 10_000) skip.heard(a, t0 + t, t);

@@ -52,6 +52,8 @@ Decided with the user (2026-12-01 follow-up):
     calling Last.fm `track.getInfo`, cached per track for weeks, so it costs about one Last.fm call
     per new song across all players. When Last.fm returns 0, fall back to: counts after 60 s on.
   - Count heard time, not the progress jump, so seeking ahead doesn't fake a full play.
+  - Last.fm shows a new song as playing late, so songs without a position need 90% less 15 s
+    (never under half the song). Changed 2026-12-04 after 2:25 songs weren't counting.
 - **Listening time:** time between consecutive active packets, each gap capped at 30 s, so a
   disconnect or crash adds at most 30 s. When music stops (empty-song packet) the gap clock resets.
   **Time in the Esc menu counts.** In multiplayer the server keeps running, so it already does. In
