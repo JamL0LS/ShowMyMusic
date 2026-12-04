@@ -58,7 +58,7 @@ Once your Last.fm profile shows the song as "Scrobbling now", the mod will pick 
 
 ## Versions
 
-Fabric: Minecraft 1.21.2 to 26.3. Fabric builds need Fabric API, and Mod Menu is optional.
+Fabric: Minecraft 1.21.1 to 26.3. Fabric builds need Fabric API, and Mod Menu is optional.
 
 NeoForge: Minecraft 1.21.1 to 26.3.
 
