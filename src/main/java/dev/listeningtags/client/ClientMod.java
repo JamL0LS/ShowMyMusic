@@ -254,11 +254,12 @@ public final class ClientMod {
         if (debugJoinedAt < 0) debugJoinedAt = now;
         // Re-send like a real poll would, or the card counts as stopped after 45 seconds.
         if (now >= nextPoll) {
-            nextPoll = now + 10_000;
+            nextPoll = now + 5_000;
             // Two songs taking turns every 20 seconds, so song changes and their crossfade get drawn too.
             boolean second = (now - debugJoinedAt) / 20_000 % 2 == 1;
+            // Each song is 20 s long and plays to the end, so it should show up as a play in /showallmusic.
             publish(new Track(second ? "Second Debug Song" : "Debug Song With A Long Title That Scrolls", "Show My Music", "", Track.STATS_FM,
-                    30_000 + (now - debugJoinedAt) % 20_000, 200_000));
+                    (now - debugJoinedAt) % 20_000, 20_000));
         }
         if (now - debugJoinedAt > 30_000 && mc.options.getCameraType().isFirstPerson()) {
             mc.options.setCameraType(net.minecraft.client.CameraType.THIRD_PERSON_FRONT);
