@@ -52,6 +52,14 @@ public final class MusicApi {
         return LAST_FM.equals(service) && !usesLastfmGateway();
     }
 
+    /**
+     * Last.fm stops reporting "now playing" partway through long songs when the music app doesn't send their length.
+     * True while {@code last}, a Last.fm song first seen at {@code seenAt}, should still be playing by its length.
+     */
+    public static boolean stillPlaying(Track last, long seenAt, long now) {
+        return last.active() && LAST_FM.equals(last.service()) && last.duration() > 0 && now - seenAt < last.duration();
+    }
+
     public static long pollInterval(String service) {
         return STATS_FM.equals(service) ? 3000 : 10000;
     }

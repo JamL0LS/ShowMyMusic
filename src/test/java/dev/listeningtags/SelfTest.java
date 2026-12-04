@@ -36,6 +36,11 @@ public final class SelfTest {
         check(!MusicApi.lastfm(JsonParser.parseString(lastfm.replace("true", "false")).getAsJsonObject()).active(), "never present old scrobbles as live");
         Track gatewayArt = MusicApi.gateway(JsonParser.parseString("{\"active\":true,\"title\":\"T\",\"artwork\":\"https://lastfm-img.freetls.fastly.net/i/u/300x300/a.png\"}").getAsJsonObject()).sanitized();
         check(gatewayArt.artwork().equals("https://lastfm.freetls.fastly.net/i/u/300x300/a.png"), "dead Last.fm image host is rewritten");
+        Track longSong = new Track("Long", "Artist", "", "Last.fm", -1, 600_000);
+        check(MusicApi.stillPlaying(longSong, 0, 300_000) && !MusicApi.stillPlaying(longSong, 0, 600_000),
+                "a long Last.fm song is kept until its length has passed when Last.fm drops it early");
+        check(!MusicApi.stillPlaying(new Track("Short", "Artist", "", "Last.fm", -1, 0), 0, 1000)
+                && !MusicApi.stillPlaying(new Track("S", "A", "", "stats.fm", 10, 600_000), 0, 1000), "only Last.fm songs with a known length are kept");
         check(MusicApi.lastfmImage("https://lastfm.freetls.fastly.net/i/u/300x300/2a96cbd8b46e442fc41c2b86b821562f.png").isEmpty(), "Last.fm's no-cover star is treated as no artwork");
         check(Track.safeArtwork("https://i.scdn.co.evil.test/image").isEmpty(), "artwork host boundary");
         check(Track.safeArtwork("https://127.0.0.1/image").isEmpty(), "local address rejected");
