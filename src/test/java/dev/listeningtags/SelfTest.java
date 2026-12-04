@@ -292,6 +292,8 @@ public final class SelfTest {
         check(Math.abs(state.amount(1600, true) - 0.5f) < 0.001, "smooth fade midpoint");
         state.update(new Track(track.title(),track.artist(),track.artwork(),track.service(),50000,track.duration()), 1700);
         check(state.amount(2000, true) == 1, "heartbeat does not restart animation");
+        state.update(new Track(track.title(),track.artist(),"",track.service(),52000,track.duration()), 1800);
+        check(state.amount(2000, true) == 1 && state.current.artwork().equals(track.artwork()), "a missing cover for the same song keeps the cover");
         Track next = new Track("Next song","Next artist","","Last.fm",-1,0);
         state.update(next, 3000);
         state.amount(3000,true);

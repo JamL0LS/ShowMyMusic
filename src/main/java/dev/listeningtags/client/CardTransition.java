@@ -14,6 +14,12 @@ public final class CardTransition {
 
     public void update(Track track, long now) {
         boolean songChanged = !sameSong(current, track);
+        // Last.fm sometimes leaves the cover out of one answer or links another size. Keep the cover the card already
+        // shows for the same song, so it doesn't drop to the placeholder and back.
+        if (!songChanged && !current.artwork().isBlank() && !track.artwork().equals(current.artwork())) {
+            track = new Track(track.title(), track.artist(), current.artwork(), track.service(), track.progress(), track.duration(),
+                    track.mainArtist());
+        }
         if (songChanged) {
             previous = current;
             previousPosition = positionAt(now);
@@ -74,7 +80,6 @@ public final class CardTransition {
 
     public static boolean sameSong(Track a, Track b) {
         if (!a.active() && !b.active()) return true;
-        return a.title().equals(b.title()) && a.artist().equals(b.artist())
-                && a.artwork().equals(b.artwork()) && a.service().equals(b.service());
+        return a.title().equals(b.title()) && a.artist().equals(b.artist()) && a.service().equals(b.service());
     }
 }
