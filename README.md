@@ -28,7 +28,7 @@ The **Leaderboard** tab ranks everyone by listening time, number of different so
 
 You can look at the last week, month, six months, year, or all time. The screen updates while it's open, and there's a refresh button as well.
 
-A play counts once you've heard about 90% of the song, so skipping through a playlist won't pad your numbers. Skipped songs still show up in your recent songs if you listened for at least 30 seconds. Stats are saved with the world and survive a restart.
+A play counts once you've heard about 90% of the song, so skipping through a playlist won't pad your numbers. Last.fm songs count after half the song or 4 minutes, whichever comes first, the same rule Last.fm uses for scrobbles. Skipped songs still show up in your recent songs if you listened for at least 30 seconds. Stats are saved with the world and survive a restart.
 
 ## stats.fm or Last.fm?
 
@@ -38,7 +38,7 @@ Both work, but use stats.fm if you can. It tells the mod exactly where you are i
 - songs appear on your card sooner
 - plays and listening time are tracked more accurately
 
-Last.fm only reports what you're playing, not how far in you are. Last.fm cards have no progress bar, and play counts are more of an estimate.
+Last.fm only reports what you're playing, not how far in you are. Last.fm cards have no progress bar, and play counts are more of an estimate. Last.fm also keeps showing a song as playing until it would have ended, even after you pause or stop, so your card can stay up for a bit after the music stops.
 
 To use stats.fm, paste your profile link (like `https://stats.fm/yourname`). Turn on **Currently Playing** in your stats.fm privacy settings, and make sure your music app is synced with stats.fm.
 
