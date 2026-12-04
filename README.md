@@ -60,7 +60,7 @@ Once your Last.fm profile shows the song as "Scrobbling now", the mod will pick 
 
 Fabric: Minecraft 1.21.1 to 26.3. Fabric builds need Fabric API, and Mod Menu is optional.
 
-NeoForge: Minecraft 1.21.1 to 26.3.
+NeoForge: Minecraft 1.21.1 to 26.3. Any NeoForge build for your Minecraft version works.
 
 Each Minecraft version has its own jar, named like `show-my-music-fabric-1.21.4-1.4.6.jar`. Use the one that matches your game and loader. Minecraft 26.1 and newer need Java 25. On a server, players without the mod can still join.
 
@@ -111,12 +111,14 @@ The server only gets the song title, artist and cover link you're sharing. It ne
 
 **Changes**
 - Last.fm plays now count after half the song or 4 minutes, whichever comes first, the same rule Last.fm uses. Before, most Last.fm songs never reached the 90% mark and weren't counted.
-- Long Last.fm songs keep showing even when Last.fm stops reporting them before they end.
+- Long Last.fm songs keep showing even when Last.fm stops reporting them before they end, including songs on repeat.
+- Works with any NeoForge build for your Minecraft version, not only the newest one.
 - Songs that Last.fm has no cover for now show the mod's placeholder instead of Last.fm's grey star.
 - A short gap between songs now crossfades into the next song instead of fading the card out and back in.
 
 **Fixes**
 - The cover no longer disappears for a few seconds in the middle of a song.
+- Songs in `/showallmusic` keep their cover when Last.fm briefly leaves it out.
 - The cover's frame and the placeholder music note no longer go missing at some camera angles.
 
 ## Building
