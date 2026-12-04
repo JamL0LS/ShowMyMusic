@@ -52,8 +52,9 @@ Decided with the user (2026-12-01 follow-up):
     calling Last.fm `track.getInfo`, cached per track for weeks, so it costs about one Last.fm call
     per new song across all players. When Last.fm returns 0, fall back to: counts after 60 s on.
   - Count heard time, not the progress jump, so seeking ahead doesn't fake a full play.
-  - Last.fm shows a new song as playing late, so songs without a position need 90% less 15 s
-    (never under half the song). Changed 2026-12-04 after 2:25 songs weren't counting.
+  - Last.fm songs use Last.fm's own scrobble rule instead: half the song or 4 minutes, whichever
+    comes first. Last.fm shows each song as playing 20-30 s late, so 90% was rarely reached.
+    Changed 2026-12-04 with the user. Changed 2026-12-04 after 2:25 songs weren't counting.
 - **Listening time:** time between consecutive active packets, each gap capped at 30 s, so a
   disconnect or crash adds at most 30 s. When music stops (empty-song packet) the gap clock resets.
   **Time in the Esc menu counts.** In multiplayer the server keeps running, so it already does. In
@@ -173,6 +174,6 @@ default skin for that UUID is shown.
 ## Calls made without asking
 
 - Tab names kept as **Players** and **Leaderboard**; screen title **Show All Music**.
-- 30 s gap cap, 20 recent songs, 500-artist cap, 90% counts as a full play, 60 s Last.fm fallback.
+- 30 s gap cap, 20 recent songs, 500-artist cap, 90% counts as a full play (Last.fm: half or 4 min), 60 s Last.fm fallback.
 - History fetched per player on expand rather than all at once.
 - A range selector (1W / 1M / 6M / 1Y / All) sits next to the sort button and applies to both tabs.
