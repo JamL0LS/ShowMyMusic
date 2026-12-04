@@ -59,7 +59,9 @@ public final class MusicCardRenderer {
         order = 0; // submitted geometry gets the camera rotation from the level renderer
         //#else
         var modelView = com.mojang.blaze3d.systems.RenderSystem.getModelViewStack();
-        modelView.pushMatrix().mul(modelViewMatrix);
+        // Replace rather than multiply: on some versions the stack already holds the camera rotation here, which
+        // would turn the card twice and swing it away as the camera turns.
+        modelView.pushMatrix().set(modelViewMatrix);
         //#if MC < 1.21.2
         com.mojang.blaze3d.systems.RenderSystem.applyModelViewMatrix();
         //#endif

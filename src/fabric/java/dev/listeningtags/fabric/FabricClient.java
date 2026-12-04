@@ -53,9 +53,9 @@ public final class FabricClient implements ClientModInitializer {
             dev.listeningtags.client.MusicCardRenderer.collector = null;
         });
         //#elseif MC < 1.21.9
-        net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents.LAST.register(context -> ClientMod.renderWorld(
-                context.camera().getPosition(), context.camera().getEntity(),
-                context.tickCounter().getGameTimeDeltaPartialTick(true), context.positionMatrix()));
+        // The event's position matrix makes the card swing away while the camera turns, so ClientMod works the
+        // camera out itself, the same way as on newer versions.
+        net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents.LAST.register(context -> ClientMod.renderWorld());
         //#endif
     }
 }

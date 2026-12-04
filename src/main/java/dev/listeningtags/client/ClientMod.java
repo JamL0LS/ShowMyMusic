@@ -238,8 +238,9 @@ public final class ClientMod {
                 net.minecraft.client.gui.screens.worldselection.CreateWorldScreen.openFresh(mc, title);
                 //#endif
             } else if (mc.screen instanceof net.minecraft.client.gui.screens.worldselection.CreateWorldScreen screen) {
-                // Superflat: open sky and no trees in the way of the camera.
+                // Superflat creative: open sky, no trees in the way of the camera, and slimes can't kill the test player.
                 var ui = screen.getUiState();
+                ui.setGameMode(net.minecraft.client.gui.screens.worldselection.WorldCreationUiState.SelectedGameMode.CREATIVE);
                 for (var type : ui.getNormalPresetList()) {
                     if (type.preset().is(net.minecraft.world.level.levelgen.presets.WorldPresets.FLAT)) ui.setWorldType(type);
                 }
