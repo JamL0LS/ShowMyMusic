@@ -201,8 +201,9 @@ public final class ClientMod {
         state.update(track, now);
 
         if (relayAvailable()) {
-            // Send our running clock rather than the raw sample, since services often repeat the same timestamp.
-            sendToServer.accept(new SongPacket(self, track.withProgress(state.positionAt(now))));
+            // Send the card's track rather than the raw sample: it keeps the cover if this update left it out, and our
+            // running clock, since services often repeat the same timestamp.
+            sendToServer.accept(new SongPacket(self, state.current.withProgress(state.positionAt(now))));
         }
     }
 
@@ -312,7 +313,7 @@ public final class ClientMod {
         // Last.fm stops reporting "now playing" partway through long songs when the music app doesn't send their length,
         // so keep a Last.fm song we've seen until its length has passed. A different song still replaces it at once.
         if (track.active()) {
-            if (!CardTransition.sameSong(lastfmSong, track)) lastfmSongSeenAt = now;
+            lastfmSongSeenAt = MusicApi.lastfmPlayStart(lastfmSong, lastfmSongSeenAt, track, now);
             lastfmSong = Track.LAST_FM.equals(track.service()) ? track : Track.EMPTY;
         } else if (MusicApi.stillPlaying(lastfmSong, lastfmSongSeenAt, now)) {
             track = lastfmSong;

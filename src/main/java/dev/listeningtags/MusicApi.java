@@ -60,6 +60,15 @@ public final class MusicApi {
         return last.active() && LAST_FM.equals(last.service()) && last.duration() > 0 && now - seenAt < last.duration();
     }
 
+    /**
+     * When the current play of {@code track} started, given the last Last.fm song we saw and when its play started.
+     * Still reported after a full length means it's on repeat, so a new play starts now.
+     */
+    public static long lastfmPlayStart(Track last, long start, Track track, long now) {
+        boolean samePlay = dev.listeningtags.client.CardTransition.sameSong(last, track) && now - start < last.duration();
+        return samePlay ? start : now;
+    }
+
     public static long pollInterval(String service) {
         return STATS_FM.equals(service) ? 3000 : 10000;
     }
