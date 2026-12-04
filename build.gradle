@@ -208,9 +208,10 @@ subprojects { p ->
     def gatewayUrl = providers.environmentVariable('SHOW_MY_MUSIC_GATEWAY_URL')
             .orElse('https://show-my-music-lastfm.show-my-music-lastfm-gateway.workers.dev')
     def metadata = [version: rootProject.mod_version, minecraft: mc, java: javaVersion, mixins: mixins,
-                    // Any NeoForge build for this Minecraft version (e.g. 26.3), not only the one we compile against, since
-                    // launchers often lag behind the newest build.
-                    neoforge: (p.findProperty('neoforge_version') ?: '').tokenize('.').take(2).join('.'),
+                    // Any NeoForge build for this Minecraft version, not only the one we compile against, since launchers
+                    // often lag behind. '.0-beta' because beta builds sort before plain '21.2'; neoforge_min overrides it
+                    // where the first builds lack an API we use.
+                    neoforge: p.findProperty('neoforge_min') ?: (p.findProperty('neoforge_version') ?: '').tokenize('.').take(2).join('.') + '.0-beta',
                     // NeoForge for 26.2 warns about logoFile on the loading screen; iconFile is its square-icon key.
                     iconKey: compareVersions(mc, '26.2') >= 0 ? 'iconFile' : 'logoFile']
     tasks.named('processResources') {
