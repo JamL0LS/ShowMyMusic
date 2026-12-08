@@ -279,17 +279,13 @@ public final class ClientMod {
     }
 
     private static void startPoll(Minecraft mc) {
-        if (MusicApi.needsApiKey(settings.service) && settings.lastfmApiKey.isBlank()) {
-            status = "Last.fm needs an API key. Add it on the Music Account tab.";
-            return;
-        }
         pollInFlight = true;
         long token = generation;
-        String service = settings.service, profile = settings.profile, key = settings.lastfmApiKey;
+        String service = settings.service, profile = settings.profile;
 
         POLLER.execute(() -> {
             try {
-                Track track = MusicApi.fetch(service, profile, key);
+                Track track = MusicApi.fetch(service, profile);
                 mc.execute(() -> onPollSuccess(token, service, track));
             } catch (Exception e) {
                 String message = e instanceof IOException ? e.getMessage() : "Could not read the service response.";
@@ -336,10 +332,9 @@ public final class ClientMod {
         long now = System.currentTimeMillis();
         nextPoll = now + Math.max(retryAfter, backoff);
         status = message + ". Trying again soon.";
-        // One failed lookup doesn't mean the music stopped, so keep the card through a couple of them, or for as long
-        // as a Last.fm song would still be playing.
-        if (ownCard() != null && (failures < 3 || MusicApi.stillPlaying(lastfmSong, lastfmSongSeenAt, now))) return;
-        publish(Track.EMPTY);
+        // Re-send the kept song, or our card and everyone's copy of it count as stopped after 45 s without an update.
+        CardTransition own = ownCard();
+        publish(own != null && MusicApi.keepThroughFailure(failures, lastfmSong, lastfmSongSeenAt, now) ? own.current : Track.EMPTY);
     }
 
     private static void clearPopup() {

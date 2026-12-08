@@ -38,7 +38,7 @@ Both work, but use stats.fm if you can. It tells the mod exactly where you are i
 - songs appear on your card sooner
 - plays and listening time are tracked more accurately
 
-Last.fm only reports what you're playing, not how far in you are. Last.fm cards have no progress bar, and play counts are more of an estimate. Last.fm also keeps showing a song as playing until it would have ended, even after you pause or stop, so your card can stay up for a bit after the music stops.
+Last.fm only reports what you're playing, not how far in you are. Last.fm cards have no progress bar, and play counts are more of an estimate. Last.fm also keeps showing a song as playing until it would have ended, even after you pause or stop, so your card can stay up for a bit after the music stops. If Last.fm doesn't know the song's length, your card stays up for a minute after Last.fm stops showing it.
 
 To use stats.fm, paste your profile link (like `https://stats.fm/yourname`). Turn on **Currently Playing** in your stats.fm privacy settings, and make sure your music app is synced with stats.fm.
 
@@ -108,7 +108,7 @@ The server only gets the song title, artist and cover link you're sharing. It ne
 - Fabric and NeoForge support for Minecraft 26.4.
 
 **Fixes**
-- Last.fm songs no longer disappear partway through when Last.fm doesn't know the song's length or a lookup briefly fails. A song of unknown length stays up for 3 minutes after Last.fm stops reporting it, and a different song still replaces it right away.
+- Last.fm songs no longer disappear partway through when Last.fm doesn't know the song's length or a lookup briefly fails. A song of unknown length stays up for a minute after Last.fm stops reporting it, and a different song still replaces it right away.
 - NeoForge no longer refuses to load the mod on beta NeoForge builds with "requires neoforge 21.x or above". Every Minecraft version now works on its oldest NeoForge build, so you don't need the newest one.
 
 **Changes**

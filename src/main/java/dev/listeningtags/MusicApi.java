@@ -47,11 +47,6 @@ public final class MusicApi {
         return !LASTFM_GATEWAY.isEmpty();
     }
 
-    /** True when Last.fm is selected and there's no gateway, so the player has to supply their own key. */
-    public static boolean needsApiKey(String service) {
-        return LAST_FM.equals(service) && !usesLastfmGateway();
-    }
-
     /**
      * Last.fm stops reporting "now playing" partway through long songs when the music app doesn't send their length.
      * True while {@code last}, a Last.fm song first seen at {@code seenAt}, should still be playing by its length.
@@ -63,8 +58,19 @@ public final class MusicApi {
         return now - seenAt < (last.duration() > 0 ? last.duration() : LASTFM_UNKNOWN_HOLD_MS);
     }
 
-    /** How long a Last.fm song whose length Last.fm doesn't know stays up after Last.fm stops reporting it. */
-    public static final long LASTFM_UNKNOWN_HOLD_MS = 180_000;
+    /**
+     * How long a Last.fm song whose length Last.fm doesn't know stays up after Last.fm stops reporting it. Kept short
+     * because the server counts the held song as listening time.
+     */
+    public static final long LASTFM_UNKNOWN_HOLD_MS = 60_000;
+
+    /**
+     * Whether a failed lookup keeps our card: one failure doesn't mean the music stopped, so keep it through a couple,
+     * or for as long as a Last.fm song would still be playing.
+     */
+    public static boolean keepThroughFailure(int failures, Track last, long seenAt, long now) {
+        return failures < 3 || stillPlaying(last, seenAt, now);
+    }
 
     /**
      * When the current play of {@code track} started, given the last Last.fm song we saw and when its play started.
@@ -79,17 +85,14 @@ public final class MusicApi {
         return STATS_FM.equals(service) ? 3000 : 10000;
     }
 
-    public static Track fetch(String service, String profile, String apiKey) throws IOException, InterruptedException {
-        if (!STATS_FM.equals(service) && usesLastfmGateway()) {
-            return gateway(fetchJson(LASTFM_GATEWAY + "/v1/lastfm/" + encode(profile))).sanitized();
+    public static Track fetch(String service, String profile) throws IOException, InterruptedException {
+        if (STATS_FM.equals(service)) {
+            JsonObject json = fetchJson("https://api.stats.fm/api/v1/users/" + encode(profile) + "/streams/current");
+            if (json.has("error")) throw new IOException(service + ": " + text(json, "message"));
+            return stats(json).sanitized();
         }
-        String url = STATS_FM.equals(service)
-                ? "https://api.stats.fm/api/v1/users/" + encode(profile) + "/streams/current"
-                : "https://ws.audioscrobbler.com/2.0/?method=user.getrecenttracks&limit=1&format=json"
-                        + "&user=" + encode(profile) + "&api_key=" + encode(apiKey);
-        JsonObject json = fetchJson(url);
-        if (json.has("error")) throw new IOException(service + ": " + text(json, "message"));
-        return (STATS_FM.equals(service) ? stats(json) : lastfm(json)).sanitized();
+        if (!usesLastfmGateway()) throw new IOException("Last.fm isn't available in this build");
+        return gateway(fetchJson(LASTFM_GATEWAY + "/v1/lastfm/" + encode(profile))).sanitized();
     }
 
     public static Track gateway(JsonObject root) {
@@ -110,36 +113,6 @@ public final class MusicApi {
 
         return new Track(text(track, "name"), String.join(", ", artists), image, STATS_FM,
                 number(item, "progressMs", -1), number(track, "durationMs", 0), artists.isEmpty() ? "" : artists.get(0));
-    }
-
-    public static Track lastfm(JsonObject root) {
-        JsonObject recent = object(root, "recenttracks");
-        if (recent == null) return Track.EMPTY;
-
-        // Last.fm returns a single object instead of an array when there is only one track.
-        JsonElement tracks = recent.get("track");
-        JsonObject track = null;
-        if (tracks != null && tracks.isJsonObject()) track = tracks.getAsJsonObject();
-        if (tracks != null && tracks.isJsonArray() && !tracks.getAsJsonArray().isEmpty()) {
-            track = tracks.getAsJsonArray().get(0).getAsJsonObject();
-        }
-        if (track == null) return Track.EMPTY;
-
-        // Without the nowplaying marker this is an old scrobble, not live activity.
-        if (!"true".equals(text(object(track, "@attr"), "nowplaying"))) return Track.EMPTY;
-
-        // Images are listed smallest to largest; keep the largest one that exists.
-        String image = "";
-        for (JsonElement entry : array(track, "image")) {
-            String candidate = text(entry.getAsJsonObject(), "#text");
-            if (!candidate.isBlank()) image = lastfmImage(candidate);
-        }
-
-        JsonElement artist = track.get("artist");
-        String artistName = "";
-        if (artist != null) artistName = artist.isJsonObject() ? text(artist.getAsJsonObject(), "#text") : artist.getAsString();
-
-        return new Track(text(track, "name"), artistName, image, LAST_FM, -1, 0);
     }
 
     /** Downloads at most {@code limit} bytes, failing on non-200 responses or anything larger. */

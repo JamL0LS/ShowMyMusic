@@ -30,10 +30,6 @@ public final class SelfTest {
         check(gateway.active() && gateway.title().equals("Shared lookup"), "username-only gateway parsing");
         check(!MusicApi.gateway(JsonParser.parseString("{\"active\":false}").getAsJsonObject()).active(), "gateway offline activity");
         check(MusicApi.gateway(JsonParser.parseString("{\"active\":true,\"title\":\"T\",\"duration\":258000}").getAsJsonObject()).duration() == 258000, "gateway duration");
-        String lastfm = "{\"recenttracks\":{\"track\":[{\"name\":\"Song\",\"artist\":{\"#text\":\"Artist\"},\"@attr\":{\"nowplaying\":\"true\"},\"image\":[{\"#text\":\"https://lastfm.freetls.fastly.net/i/u/300x300/test.png\"}]}]}}";
-        Track last = MusicApi.lastfm(JsonParser.parseString(lastfm).getAsJsonObject());
-        check(last.active() && last.artist().equals("Artist") && last.progress() == -1, "Last.fm now playing");
-        check(!MusicApi.lastfm(JsonParser.parseString(lastfm.replace("true", "false")).getAsJsonObject()).active(), "never present old scrobbles as live");
         Track gatewayArt = MusicApi.gateway(JsonParser.parseString("{\"active\":true,\"title\":\"T\",\"artwork\":\"https://lastfm-img.freetls.fastly.net/i/u/300x300/a.png\"}").getAsJsonObject()).sanitized();
         check(gatewayArt.artwork().equals("https://lastfm.freetls.fastly.net/i/u/300x300/a.png"), "dead Last.fm image host is rewritten");
         Track longSong = new Track("Long", "Artist", "", "Last.fm", -1, 600_000);
@@ -48,6 +44,8 @@ public final class SelfTest {
                 && !MusicApi.stillPlaying(unknown, lastSeen, 400_000 + MusicApi.LASTFM_UNKNOWN_HOLD_MS),
                 "a Last.fm song of unknown length is kept for a while after Last.fm last reported it");
         check(!MusicApi.stillPlaying(new Track("S", "A", "", "stats.fm", 10, 600_000), 0, 1000), "only Last.fm songs are kept");
+        check(MusicApi.keepThroughFailure(2, Track.EMPTY, 0, 1000) && !MusicApi.keepThroughFailure(3, Track.EMPTY, 0, 1000)
+                && MusicApi.keepThroughFailure(5, longSong, 0, 300_000), "failed lookups keep the card for two failures, or while a Last.fm song still plays");
         check(MusicApi.lastfmImage("https://lastfm.freetls.fastly.net/i/u/300x300/2a96cbd8b46e442fc41c2b86b821562f.png").isEmpty(), "Last.fm's no-cover star is treated as no artwork");
         check(Track.safeArtwork("https://i.scdn.co.evil.test/image").isEmpty(), "artwork host boundary");
         check(Track.safeArtwork("https://127.0.0.1/image").isEmpty(), "local address rejected");
@@ -101,7 +99,7 @@ public final class SelfTest {
             var health = JsonParser.parseString(new String(MusicApi.download(base + "/health", 4096), java.nio.charset.StandardCharsets.UTF_8)).getAsJsonObject();
             check(health.get("configured").getAsBoolean(), "live gateway has its private secret");
             try {
-                Track result = MusicApi.fetch("Last.fm", "rj", "");
+                Track result = MusicApi.fetch("Last.fm", "rj");
                 System.out.println("Live username-only Last.fm lookup succeeded; playing=" + result.active());
             } catch (java.io.IOException error) {
                 if (!error.getMessage().contains("HTTP 503")) throw error;
@@ -109,7 +107,7 @@ public final class SelfTest {
             }
         }
         if (args.length > 0 && args[0].equals("live")) {
-            Track live = MusicApi.fetch("stats.fm", args.length > 1 ? args[1] : "example", "");
+            Track live = MusicApi.fetch("stats.fm", args.length > 1 ? args[1] : "example");
             check(live.active(), "live profile is currently playing");
             BufferedImage art = CardAssets.readArt(MusicApi.download(live.artwork(),4194304));
             check(art.getWidth() == 104, "live album image decoded");

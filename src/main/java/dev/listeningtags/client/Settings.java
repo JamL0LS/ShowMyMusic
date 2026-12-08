@@ -16,7 +16,6 @@ public final class Settings {
 
     public String service = Track.STATS_FM;
     public String profile = "";
-    public String lastfmApiKey = "";
     public boolean enabled = true;
     public boolean showOwn = true;
     public boolean alwaysShowPopup;
@@ -32,7 +31,6 @@ public final class Settings {
     Settings(Settings other) {
         service = other.service;
         profile = other.profile;
-        lastfmApiKey = other.lastfmApiKey;
         enabled = other.enabled;
         showOwn = other.showOwn;
         alwaysShowPopup = other.alwaysShowPopup;
@@ -45,7 +43,7 @@ public final class Settings {
     public static Settings load() {
         try {
             Settings loaded = GSON.fromJson(Files.readString(file()), Settings.class);
-            if (loaded != null && loaded.service != null && loaded.profile != null && loaded.lastfmApiKey != null) {
+            if (loaded != null && loaded.service != null && loaded.profile != null) {
                 loaded.popupY = Math.clamp(loaded.popupY, 0, 100);
                 loaded.popupSize = Math.clamp(loaded.popupSize, 0, CardPainter.POPUP_SIZES.length - 1);
                 loaded.cardDistance = Math.clamp(loaded.cardDistance, 0, 1024);

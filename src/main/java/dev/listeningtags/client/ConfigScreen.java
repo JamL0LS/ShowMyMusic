@@ -3,7 +3,6 @@ package dev.listeningtags.client;
 import static dev.listeningtags.Track.LAST_FM;
 import static dev.listeningtags.Track.STATS_FM;
 
-import dev.listeningtags.MusicApi;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
@@ -29,7 +28,7 @@ public final class ConfigScreen extends ModScreen {
     private final List<Row> rows = new ArrayList<>();
     private boolean displayTab;
     // Music Account edits, saved together.
-    private String service, profileText, keyText;
+    private String service, profileText;
     private boolean sharing;
     private String error = "";
     private int left, right, controlX, controlWidth, nextRow, textTop;
@@ -39,7 +38,6 @@ public final class ConfigScreen extends ModScreen {
         Settings settings = ClientMod.settings;
         service = LAST_FM.equals(settings.service) ? LAST_FM : STATS_FM;
         profileText = profileLink(settings.profile, service);
-        keyText = settings.lastfmApiKey;
         sharing = settings.enabled;
     }
 
@@ -88,19 +86,6 @@ public final class ConfigScreen extends ModScreen {
         profile.setResponder(value -> profileText = value);
         addRenderableWidget(profile);
         setInitialFocus(profile);
-
-        if (MusicApi.needsApiKey(service)) {
-            EditBox key = new EditBox(font, controlX, row("Last.fm API key"), controlWidth, 20, Component.literal("Last.fm API key"));
-            key.setMaxLength(64);
-            key.setValue(keyText);
-            //#if MC >= 1.21.9
-            key.addFormatter((value, index) -> Component.literal("*".repeat(value.length())).getVisualOrderText());
-            //#else
-            key.setFormatter((value, index) -> Component.literal("*".repeat(value.length())).getVisualOrderText());
-            //#endif
-            key.setResponder(value -> keyText = value);
-            addRenderableWidget(key);
-        }
 
         addRenderableWidget(CycleButton.onOffBuilder(sharing).displayOnlyValue()
                 .withTooltip(value -> Tooltip.create(Component.literal("Turn off to stop sending your song to the server.")))
@@ -158,20 +143,15 @@ public final class ConfigScreen extends ModScreen {
     /** Checks and saves the Music Account tab, then reconnects. Returns false (and shows why) if something's wrong. */
     private boolean saveAccount() {
         Settings settings = ClientMod.settings;
-        String key = keyText.strip();
-        boolean changed = !service.equals(settings.service) || sharing != settings.enabled || !key.equals(settings.lastfmApiKey)
+        boolean changed = !service.equals(settings.service) || sharing != settings.enabled
                 || !profileText.strip().equals(profileLink(settings.profile, settings.service));
         if (!changed) return true;
         try {
             // An empty profile is allowed so players can close the screen without connecting yet.
             String name = profileText.isBlank() ? "" : Settings.profileName(profileText, service);
-            if (sharing && !name.isEmpty() && MusicApi.needsApiKey(service) && !key.matches("[0-9a-fA-F]{32}")) {
-                throw new IllegalArgumentException("Enter your 32-character Last.fm API key.");
-            }
             if (!ClientMod.update(next -> {
                 next.service = service;
                 next.profile = name;
-                next.lastfmApiKey = key;
                 next.enabled = sharing;
             })) {
                 return fail(Settings.SAVE_ERROR);
