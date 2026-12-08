@@ -42,8 +42,12 @@ public final class SelfTest {
         Track repeat = new Track("Loop", "Artist", "", "Last.fm", -1, 240_000);
         long secondPlay = MusicApi.lastfmPlayStart(repeat, 0, repeat, 250_000); // still playing after one full length: it's on repeat
         check(MusicApi.stillPlaying(repeat, secondPlay, 360_000), "a Last.fm song on repeat is kept through its second play");
-        check(!MusicApi.stillPlaying(new Track("Short", "Artist", "", "Last.fm", -1, 0), 0, 1000)
-                && !MusicApi.stillPlaying(new Track("S", "A", "", "stats.fm", 10, 600_000), 0, 1000), "only Last.fm songs with a known length are kept");
+        Track unknown = new Track("Unknown", "Artist", "", "Last.fm", -1, 0);
+        long lastSeen = MusicApi.lastfmPlayStart(unknown, 0, unknown, 400_000); // each poll that still reports it moves this up
+        check(lastSeen == 400_000 && MusicApi.stillPlaying(unknown, lastSeen, 400_000 + MusicApi.LASTFM_UNKNOWN_HOLD_MS - 1)
+                && !MusicApi.stillPlaying(unknown, lastSeen, 400_000 + MusicApi.LASTFM_UNKNOWN_HOLD_MS),
+                "a Last.fm song of unknown length is kept for a while after Last.fm last reported it");
+        check(!MusicApi.stillPlaying(new Track("S", "A", "", "stats.fm", 10, 600_000), 0, 1000), "only Last.fm songs are kept");
         check(MusicApi.lastfmImage("https://lastfm.freetls.fastly.net/i/u/300x300/2a96cbd8b46e442fc41c2b86b821562f.png").isEmpty(), "Last.fm's no-cover star is treated as no artwork");
         check(Track.safeArtwork("https://i.scdn.co.evil.test/image").isEmpty(), "artwork host boundary");
         check(Track.safeArtwork("https://127.0.0.1/image").isEmpty(), "local address rejected");

@@ -57,8 +57,14 @@ public final class MusicApi {
      * True while {@code last}, a Last.fm song first seen at {@code seenAt}, should still be playing by its length.
      */
     public static boolean stillPlaying(Track last, long seenAt, long now) {
-        return last.active() && LAST_FM.equals(last.service()) && last.duration() > 0 && now - seenAt < last.duration();
+        if (!last.active() || !LAST_FM.equals(last.service())) return false;
+        // Unknown length: lastfmPlayStart moves seenAt to every poll that still reports the song, so this counts from
+        // when Last.fm last reported it.
+        return now - seenAt < (last.duration() > 0 ? last.duration() : LASTFM_UNKNOWN_HOLD_MS);
     }
+
+    /** How long a Last.fm song whose length Last.fm doesn't know stays up after Last.fm stops reporting it. */
+    public static final long LASTFM_UNKNOWN_HOLD_MS = 180_000;
 
     /**
      * When the current play of {@code track} started, given the last Last.fm song we saw and when its play started.

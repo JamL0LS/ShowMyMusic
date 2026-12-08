@@ -108,6 +108,7 @@ The server only gets the song title, artist and cover link you're sharing. It ne
 - Fabric and NeoForge support for Minecraft 26.4.
 
 **Fixes**
+- Last.fm songs no longer disappear partway through when Last.fm doesn't know the song's length or a lookup briefly fails. A song of unknown length stays up for 3 minutes after Last.fm stops reporting it, and a different song still replaces it right away.
 - NeoForge no longer refuses to load the mod on beta NeoForge builds with "requires neoforge 21.x or above". Every Minecraft version now works on its oldest NeoForge build, so you don't need the newest one.
 
 **Changes**

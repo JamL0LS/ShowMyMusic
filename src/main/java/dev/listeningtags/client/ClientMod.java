@@ -333,8 +333,12 @@ public final class ClientMod {
         // Back off 20s, 40s, 80s, then 2 minutes, unless the service asked us to wait longer.
         failures = Math.min(failures + 1, 5);
         long backoff = Math.min(MAX_BACKOFF_MS, 10_000L << failures);
-        nextPoll = System.currentTimeMillis() + Math.max(retryAfter, backoff);
+        long now = System.currentTimeMillis();
+        nextPoll = now + Math.max(retryAfter, backoff);
         status = message + ". Trying again soon.";
+        // One failed lookup doesn't mean the music stopped, so keep the card through a couple of them, or for as long
+        // as a Last.fm song would still be playing.
+        if (ownCard() != null && (failures < 3 || MusicApi.stillPlaying(lastfmSong, lastfmSongSeenAt, now))) return;
         publish(Track.EMPTY);
     }
 
