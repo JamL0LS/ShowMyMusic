@@ -197,6 +197,9 @@ public final class StatsScreen extends ModScreen {
 
     @Override
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+        //#if MC >= 26.4
+        int mouseX = graphics.mouseX(), mouseY = graphics.mouseY();
+        //#endif
         super.render(graphics, mouseX, mouseY, partialTick);
         graphics.drawCenteredString(font, title, width / 2, 8, TITLE_COLOR);
         drawRefreshIcon(graphics);

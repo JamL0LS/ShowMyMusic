@@ -58,9 +58,9 @@ Once your Last.fm profile shows the song as "Scrobbling now", the mod will pick 
 
 ## Versions
 
-Fabric: Minecraft 1.21.1 to 26.3. Fabric builds need Fabric API, and Mod Menu is optional.
+Fabric: Minecraft 1.21.1 to 26.4. Fabric builds need Fabric API, and Mod Menu is optional.
 
-NeoForge: Minecraft 1.21.1 to 26.3. Any NeoForge build for your Minecraft version works, except 1.21.6 needs NeoForge 21.6.16 or newer and 1.21.7 needs 21.7.1 or newer.
+NeoForge: Minecraft 1.21.1 to 26.4. Any NeoForge build for your Minecraft version works, except 1.21.6 needs NeoForge 21.6.16 or newer and 1.21.7 needs 21.7.1 or newer.
 
 Each Minecraft version has its own jar, named like `show-my-music-fabric-1.21.4-1.4.7.jar`. Use the one that matches your game and loader. Minecraft 26.1 and newer need Java 25. On a server, players without the mod can still join.
 
@@ -103,6 +103,9 @@ The server only gets the song title, artist and cover link you're sharing. It ne
 ## Changelog
 
 ### 1.4.7
+
+**New**
+- Fabric and NeoForge support for Minecraft 26.4.
 
 **Fixes**
 - NeoForge no longer refuses to load the mod on beta NeoForge builds with "requires neoforge 21.x or above". Every Minecraft version now works on its oldest NeoForge build, so you don't need the newest one.

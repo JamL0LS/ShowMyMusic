@@ -104,7 +104,11 @@ public final class CardAssets {
             }
         }
         ResourceLocation id = ResourceLocation.fromNamespaceAndPath(ListeningTags.ID, "art/" + nextTextureId++);
+        //#if MC >= 26.4
+        ClientCompat.register(id, "Show My Music cover", pixels);
+        //#else
         Minecraft.getInstance().getTextureManager().register(id, ClientCompat.texture("Show My Music cover", pixels));
+        //#endif
         return id;
     }
 
@@ -114,7 +118,11 @@ public final class CardAssets {
             NativeImage pixel = new NativeImage(1, 1, false);
             ClientCompat.setPixelArgb(pixel, 0, 0, -1);
             white = ResourceLocation.fromNamespaceAndPath(ListeningTags.ID, "white");
+            //#if MC >= 26.4
+            ClientCompat.register(white, "Show My Music white", pixel);
+            //#else
             Minecraft.getInstance().getTextureManager().register(white, ClientCompat.texture("Show My Music white", pixel));
+            //#endif
         }
         return white;
     }
@@ -158,6 +166,10 @@ public final class CardAssets {
     }
 
     private static void release(ResourceLocation texture) {
+        //#if MC >= 26.4
+        ClientCompat.release(texture);
+        //#else
         Minecraft.getInstance().getTextureManager().release(texture);
+        //#endif
     }
 }

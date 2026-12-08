@@ -36,7 +36,10 @@ public final class FabricClient implements ClientModInitializer {
         ClientPlayConnectionEvents.JOIN.register((handler, sender, minecraft) -> ClientMod.onJoin());
         ClientPlayConnectionEvents.DISCONNECT.register((handler, minecraft) -> ClientMod.onLeave());
 
-        //#if MC >= 1.21.6
+        //#if MC >= 26.4
+        net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry.addLast(dev.listeningtags.Compat.id("popup"),
+                graphics -> ClientMod.renderHud(graphics));
+        //#elseif MC >= 1.21.6
         net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry.addLast(dev.listeningtags.Compat.id("popup"),
                 (graphics, tickCounter) -> ClientMod.renderHud(graphics));
         //#else

@@ -67,13 +67,33 @@ final class ClientCompat {
 
     /** Presses a button as if clicked. Only used by the automated launch test. */
     static void press(net.minecraft.client.gui.components.Button button) {
-        //#if MC >= 1.21.9
+        //#if MC >= 26.4
+        button.onPress(new net.minecraft.client.input.KeyEvent(InputConstants.KEY_RETURN, 0, 0, false));
+        //#elseif MC >= 1.21.9
         button.onPress(new net.minecraft.client.input.KeyEvent(InputConstants.KEY_RETURN, 0, 0));
         //#else
         button.onPress();
         //#endif
     }
 
+    //#if MC >= 26.4
+    // 26.4's external textures are never freed by the texture manager, so we keep them to close on release.
+    private static final java.util.Map<ResourceLocation, net.minecraft.client.renderer.texture.TextureResources> UPLOADED = new java.util.HashMap<>();
+
+    /** Uploads {@code image} as the texture {@code id} and frees the image. */
+    static void register(ResourceLocation id, String label, NativeImage image) {
+        var uploaded = net.minecraft.client.renderer.texture.TextureResources.from2dImage(() -> label, image);
+        image.close();
+        UPLOADED.put(id, uploaded);
+        Minecraft.getInstance().getTextureManager().registerProvider(id, new net.minecraft.client.renderer.texture.ExternalTextureProvider(uploaded));
+    }
+
+    static void release(ResourceLocation id) {
+        Minecraft.getInstance().getTextureManager().release(id);
+        var uploaded = UPLOADED.remove(id);
+        if (uploaded != null) uploaded.close();
+    }
+    //#else
     static net.minecraft.client.renderer.texture.DynamicTexture texture(String label, NativeImage image) {
         //#if MC >= 1.21.5
         return new net.minecraft.client.renderer.texture.DynamicTexture(() -> label, image);
@@ -81,6 +101,7 @@ final class ClientCompat {
         return new net.minecraft.client.renderer.texture.DynamicTexture(image);
         //#endif
     }
+    //#endif
 
     //#if MC < 26.2
     /** One line of see-through, full-bright text at (x, 0), sent to {@code buffers}. */

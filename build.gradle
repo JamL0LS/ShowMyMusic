@@ -148,6 +148,17 @@ subprojects { p ->
         swaps['gameRenderer.getMainCamera'] = 'gameRenderer.mainCamera'
     }
     if (compareVersions(mc, '26.3') >= 0) swaps['InputConstants.Type.KEYSYM'] = 'InputConstants.Type.KEYBOARD'
+    if (compareVersions(mc, '26.4') >= 0) {
+        // 26.4 moved the mouse position and frame time onto the extractor, and GUI pipelines into GuiPipeline.
+        ['extractRenderState', 'extractBackground'].each { m ->
+            swaps["void $m(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick" as String] = "void $m(GuiGraphicsExtractor graphics" as String
+            swaps["super.$m(graphics, mouseX, mouseY, partialTick" as String] = "super.$m(graphics" as String
+        }
+        swaps['net.minecraft.client.renderer.RenderPipelines'] = 'net.minecraft.client.gui.GuiPipeline'
+        swaps['GuiPipeline.GUI_TEXTURED'] = 'GuiPipeline.TEXTURED'
+        swaps['RenderPipelines.GUI_TEXTURED'] = 'GuiPipeline.TEXTURED'
+        swaps['SoundEvents.UI_BUTTON_CLICK, 1'] = 'SoundEvents.UI_BUTTON_CLICK'
+    }
     String mixins = compareVersions(mc, '26.2') < 0 && loader == 'fabric' ? '"listeningtags.mixins.json"' : ''
 
     def preprocessTask = { String name, List<File> sources ->
