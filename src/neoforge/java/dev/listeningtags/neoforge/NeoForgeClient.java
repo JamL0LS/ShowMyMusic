@@ -26,6 +26,7 @@ public final class NeoForgeClient {
         ClientMod.sendToServer = net.neoforged.neoforge.client.network.ClientPacketDistributor::sendToServer;
         bus.addListener((net.neoforged.neoforge.client.network.event.RegisterClientPayloadHandlersEvent event) -> {
             event.register(dev.listeningtags.ListeningTags.SongPacket.TYPE, (packet, context) -> ListeningTags.clientReceiver.accept(packet));
+            event.register(ListeningTags.RepeatPacket.TYPE, (packet, context) -> ListeningTags.clientRepeat.accept(packet));
             event.register(dev.listeningtags.StatsPackets.Summary.TYPE, (packet, context) -> ListeningTags.clientStatsSummary.accept(packet));
             event.register(dev.listeningtags.StatsPackets.History.TYPE, (packet, context) -> ListeningTags.clientStatsHistory.accept(packet));
             event.register(dev.listeningtags.StatsPackets.Changed.TYPE, (packet, context) -> ListeningTags.clientStatsChanged.run());

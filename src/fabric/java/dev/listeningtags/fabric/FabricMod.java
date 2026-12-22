@@ -20,6 +20,7 @@ public final class FabricMod implements ModInitializer {
         ListeningTags server = ListeningTags.SERVER;
         PayloadTypeRegistry.playC2S().register(SongPacket.TYPE, SongPacket.CODEC);
         PayloadTypeRegistry.playS2C().register(SongPacket.TYPE, SongPacket.CODEC);
+        PayloadTypeRegistry.playS2C().register(ListeningTags.RepeatPacket.TYPE, ListeningTags.RepeatPacket.CODEC);
         PayloadTypeRegistry.playC2S().register(StatsPackets.Request.TYPE, StatsPackets.Request.CODEC);
         PayloadTypeRegistry.playS2C().register(StatsPackets.Summary.TYPE, StatsPackets.Summary.CODEC);
         PayloadTypeRegistry.playS2C().register(StatsPackets.History.TYPE, StatsPackets.History.CODEC);

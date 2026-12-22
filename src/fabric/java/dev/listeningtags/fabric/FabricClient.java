@@ -21,6 +21,7 @@ public final class FabricClient implements ClientModInitializer {
         ClientMod.sendToServer = ClientPlayNetworking::send;
         ClientMod.serverHasChannel = ClientPlayNetworking::canSend;
         ClientPlayNetworking.registerGlobalReceiver(SongPacket.TYPE, (packet, context) -> ListeningTags.clientReceiver.accept(packet));
+        ClientPlayNetworking.registerGlobalReceiver(ListeningTags.RepeatPacket.TYPE, (packet, context) -> ListeningTags.clientRepeat.accept(packet));
         ClientPlayNetworking.registerGlobalReceiver(StatsPackets.Summary.TYPE, (packet, context) -> ListeningTags.clientStatsSummary.accept(packet));
         ClientPlayNetworking.registerGlobalReceiver(StatsPackets.History.TYPE, (packet, context) -> ListeningTags.clientStatsHistory.accept(packet));
         ClientPlayNetworking.registerGlobalReceiver(StatsPackets.Changed.TYPE, (packet, context) -> ListeningTags.clientStatsChanged.run());

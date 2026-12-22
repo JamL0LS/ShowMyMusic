@@ -185,6 +185,51 @@ public final class CardPainter {
         return t * t * (3 - 2 * t);
     }
 
+    /** How an overhead card looks from some distance: opacity of the progress bar and the text, its width and size. */
+    public record Look(float bar, float text, float width, float scale) {}
+    public static final Look NEAR = new Look(1, 1, WIDTH, 1);
+
+    /**
+     * Everything up to 8 blocks. By 10 the progress bar is gone. From 16 to 19 the card narrows to a square around the
+     * cover and grows, so the cover can still be made out from far away.
+     */
+    public static Look look(double distance) {
+        float narrow = ease((distance - 16) / 3);
+        return new Look(1 - ease((distance - 8) / 2), 1 - ease(narrow / 0.75), WIDTH - (WIDTH - HEIGHT) * narrow, 1 + 0.8f * narrow);
+    }
+
+    /** More than this many of its own heights and a card stays where it was, under the others. */
+    private static final float MAX_LIFT = 3;
+
+    /**
+     * Keeps cards from covering each other. {@code rects} are {left, bottom, right, top} as seen on screen, y up,
+     * nearest first. Returns how far up each one has to move to clear all the cards placed before it.
+     */
+    public static float[] stack(float[][] rects) {
+        float[] lifts = new float[rects.length];
+        float[][] placed = new float[rects.length][];
+        for (int i = 0; i < rects.length; i++) {
+            float[] r = rects[i];
+            float height = r[3] - r[1], gap = height * 0.08f, lift = 0;
+            for (int j = 0; j < i && lift <= MAX_LIFT * height; j++) {
+                float[] p = placed[j];
+                if (r[0] < p[2] + gap && r[2] > p[0] - gap && r[1] + lift < p[3] + gap * 0.99f && r[3] + lift > p[1] - gap * 0.99f) {
+                    lift = p[3] + gap - r[1];
+                    j = -1; // the new spot may hit a card already passed
+                }
+            }
+            if (lift > MAX_LIFT * height) lift = 0;
+            lifts[i] = lift;
+            placed[i] = new float[] {r[0], r[1] + lift, r[2], r[3] + lift};
+        }
+        return lifts;
+    }
+
+    /** The border color for people sharing an artist: bright, so it stands out on any card background. */
+    public static int matchColor(String artist) {
+        return java.awt.Color.HSBtoRGB(Math.floorMod(PlayerStats.hash(artist), 360L) / 360f, 0.5f, 1f) & 0xffffff;
+    }
+
     static final float[] POPUP_SIZES = {0.75f, 1f, 1.25f};
     private static final float POPUP_MARGIN = 8f;
 

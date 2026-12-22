@@ -1,5 +1,6 @@
 package dev.listeningtags.client;
 
+import dev.listeningtags.PlayerStats;
 import dev.listeningtags.Track;
 
 /** One player's card: the current and previous song, the crossfade between them, and the playback clock. */
@@ -11,6 +12,16 @@ public final class CardTransition {
     private long fadeStarted = -1;
     private float height = -1;
     private long heightUpdated;
+    private float lift;
+    private long liftUpdated;
+    /** The server's count of plays in a row, and which song it is for. */
+    private long repeatSong;
+    private int repeatPlays;
+    int previousPlays;
+    /** Border shared with others on the same song or artist: 0..1 shown, 2 for the song and 1 for the artist. */
+    float matchShown;
+    int matchLevel, matchColor;
+    private long matchUpdated;
 
     public void update(Track track, long now) {
         boolean songChanged = !sameSong(current, track);
@@ -21,6 +32,8 @@ public final class CardTransition {
                     track.mainArtist());
         }
         if (songChanged) {
+            previousPlays = plays();
+            repeatPlays = 0;
             previous = current;
             previousPosition = positionAt(now);
             changedAt = now;
@@ -39,6 +52,42 @@ public final class CardTransition {
 
         current = track;
         received = now;
+    }
+
+    public void repeat(long song, int plays) {
+        repeatSong = song;
+        repeatPlays = plays;
+    }
+
+    /** How often the current song has been played in a row, or 0 when that isn't worth showing. */
+    public int plays() {
+        return repeatPlays >= 2 && current.active() && PlayerStats.hash(current.title() + '\0' + current.artist()) == repeatSong
+                ? repeatPlays : 0;
+    }
+
+    /** 2 for the same song (title and main artist), 1 for the same main artist only, 0 otherwise. Ignores case. */
+    public static int match(Track a, Track b) {
+        if (!a.active() || !b.active() || a.mainArtist().isBlank() || !a.mainArtist().equalsIgnoreCase(b.mainArtist())) return 0;
+        return a.title().equalsIgnoreCase(b.title()) ? 2 : 1;
+    }
+
+    /** Called every frame with what this card matches right now; the border fades in and out over 0.3 s. */
+    void matched(int level, long now) {
+        if (level > 0) {
+            matchLevel = level;
+            matchColor = CardPainter.matchColor(current.mainArtist());
+        }
+        float step = Math.min(300, now - matchUpdated) / 300f;
+        matchShown = Math.clamp(level > 0 ? matchShown + step : matchShown - step, 0f, 1f);
+        matchUpdated = now;
+    }
+
+    /** Eases how far the card is lifted out of other cards' way, in card heights. */
+    float smoothLift(float target, long now) {
+        if (liftUpdated == 0) lift = target;
+        else lift += (target - lift) * (1 - (float) Math.exp((liftUpdated - now) / 150.0));
+        liftUpdated = now;
+        return lift;
     }
 
     public long positionAt(long now) {

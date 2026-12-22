@@ -52,6 +52,8 @@ public final class PlayerStats {
     /** An empty-song packet arrived since the last song packet: paused, or the client briefly couldn't reach the service. */
     private boolean stoppedSince;
     private boolean fallbackCounted, inRecent;
+    /** Counted plays in a row of the current song, for the "×2" on its card. */
+    int inRow;
 
     /**
      * Called for every active song packet. {@code ticks} is the server's tick count: if it didn't move during
@@ -70,6 +72,7 @@ public final class PlayerStats {
             heard = 0;
             fallbackCounted = false;
             inRecent = false;
+            inRow = 0;
         }
         current = track;
         lastPacket = now;
@@ -152,6 +155,7 @@ public final class PlayerStats {
 
     void play(Track track, long now) {
         changes++;
+        inRow++;
         int day = (int) (now / DAY_MS);
         String artist = track.mainArtist();
         long hash = hash(track.title() + '\0' + track.artist());

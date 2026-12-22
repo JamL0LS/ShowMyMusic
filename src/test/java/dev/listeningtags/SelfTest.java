@@ -166,6 +166,8 @@ public final class SelfTest {
         //#if MC >= 26.1
         legacyImportCheck();
         //#endif
+        cardChecks();
+        repeatCheck();
         System.out.println("All listening, privacy, parser, color and marquee checks passed.");
     }
     private static void listenBrainzCheck() {
@@ -489,5 +491,70 @@ public final class SelfTest {
         clip.addVertex(15,0,0).setColor(-1).setUv(1,0).setLight(0);
         check(result[0][0]==100 && result[2][0]==110,"glyph clipped before world transform");
         check(result[0][2]==0.25f && result[2][2]==0.75f,"clipped glyph UVs retain font texture");
+    }
+
+    private static void cardChecks() {
+        var near = CardPainter.look(8);
+        check(near.equals(CardPainter.NEAR) && CardPainter.look(0).equals(CardPainter.NEAR), "everything shows within 8 blocks");
+        var middle = CardPainter.look(10);
+        check(middle.bar() == 0 && middle.text() == 1 && middle.width() == CardPainter.WIDTH, "no progress bar at 10 blocks");
+        check(CardPainter.look(9).bar() > 0 && CardPainter.look(9).bar() < 1, "the bar fades");
+        check(CardPainter.look(16).equals(middle), "title and artist up to 16 blocks");
+        var far = CardPainter.look(19);
+        check(far.width() == CardPainter.HEIGHT && far.text() == 0 && far.scale() == 1.8f, "square, grown cover from 19 blocks");
+        check(CardPainter.look(17.5).width() > far.width() && CardPainter.look(17.5).width() < middle.width(), "the card narrows");
+        check(CardPainter.look(500).equals(far), "stays the same further out");
+
+        float[] nearer = {0, 0, 4, 1}, farther = {1, 0.5f, 5, 1.5f}, aside = {10, 0, 14, 1};
+        float[] lifts = CardPainter.stack(new float[][] {nearer, farther, aside});
+        check(lifts[0] == 0 && lifts[2] == 0, "the nearer card and separate cards don't move");
+        check(farther[1] + lifts[1] > nearer[3], "overlapping cards end up apart, with a gap");
+        float[] high = {0, 2, 4, 3}, low = {0, 0.2f, 4, 1.2f};
+        check(low[1] + CardPainter.stack(new float[][] {high, nearer, low})[2] > high[3], "a lifted card doesn't land on another");
+        float[][] pile = new float[10][];
+        java.util.Arrays.fill(pile, nearer);
+        float[] piled = CardPainter.stack(pile);
+        check(piled[1] > 1 && piled[2] > piled[1], "a pile is stacked");
+        for (float lift : piled) check(lift <= 3, "no card is lifted more than 3 of its heights");
+        check(piled[9] == 0, "cards past the limit stay where they were");
+
+        Track song = song("Magenta Anthem", "Test Band", 0);
+        check(CardTransition.match(song, song("magenta anthem", "TEST BAND", 0)) == 2, "same song ignores case");
+        check(CardTransition.match(song, new Track("Magenta Anthem", "Test Band, Guest", "", "stats.fm", -1, 0, "Test Band")) == 2,
+                "the main artist decides");
+        check(CardTransition.match(song, song("Second Wind", "Test Band", 0)) == 1, "same artist");
+        check(CardTransition.match(song, song("Magenta Anthem", "Other", 0)) == 0, "same title only is no match");
+        check(CardTransition.match(Track.EMPTY, Track.EMPTY) == 0, "silence is no match");
+
+        CardTransition card = new CardTransition();
+        card.update(song, 0);
+        card.repeat(PlayerStats.hash("Magenta Anthem\0Test Band"), 1);
+        check(card.plays() == 0, "one play is not a repeat");
+        card.repeat(PlayerStats.hash("Magenta Anthem\0Test Band"), 7);
+        check(card.plays() == 7, "repeat count shows for its song");
+        card.update(song("Second Wind", "Test Band", 0), 1);
+        check(card.plays() == 0, "a new song drops the count");
+        card.repeat(PlayerStats.hash("Magenta Anthem\0Test Band"), 7);
+        check(card.plays() == 0, "a count for another song is ignored");
+    }
+
+    private static void repeatCheck() {
+        long day = PlayerStats.DAY_MS, now = 20_000 * day;
+        PlayerStats stats = new PlayerStats();
+        Track song = song("Loop", "Band", 20_000), other = song("Next", "Band", 20_000);
+        for (int i = 0; i <= 10; i++) stats.heard(song, now += 4_000, i);
+        check(stats.inRow == 2, "plays in a row count up, got " + stats.inRow);
+        stats.stopped();
+        stats.heard(song, now += 4_000, 20);
+        check(stats.inRow == 2, "stop and resume keep the count");
+        stats.heard(other, now += 4_000, 21);
+        check(stats.inRow == 0, "another song resets the count");
+
+        var packet = new ListeningTags.RepeatPacket(java.util.UUID.randomUUID(), PlayerStats.hash("a\0b"), 7);
+        check(roundTrip(ListeningTags.RepeatPacket.CODEC, packet).equals(packet), "repeat packet round trip");
+        var huge = new ListeningTags.RepeatPacket(packet.player(), 1, Integer.MAX_VALUE);
+        check(roundTrip(ListeningTags.RepeatPacket.CODEC, huge).plays() == 9999, "repeat count is limited");
+        check(roundTrip(ListeningTags.RepeatPacket.CODEC, new ListeningTags.RepeatPacket(packet.player(), 1, -5)).plays() == 0,
+                "negative repeat count");
     }
 }

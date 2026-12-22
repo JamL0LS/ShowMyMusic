@@ -1,6 +1,7 @@
 package dev.listeningtags.client;
 
 import dev.listeningtags.ListeningTags;
+import dev.listeningtags.ListeningTags.RepeatPacket;
 import dev.listeningtags.ListeningTags.SongPacket;
 import dev.listeningtags.MusicApi;
 import dev.listeningtags.Track;
@@ -8,8 +9,11 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
@@ -25,6 +29,7 @@ import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.HitResult;
@@ -78,11 +83,17 @@ public final class ClientMod {
     // Test hook for tools/test.py: -Dshowmymusic.testWorld=true makes a superflat creative world from the title screen.
     private static final boolean TEST_WORLD = Boolean.getBoolean("showmymusic.testWorld");
 
-    private record VisibleCard(CardTransition state, Matrix4f pose, Vec3 center) {}
+    // "You and Ada are both listening to…": said once per player and song or artist, until leaving the world.
+    private static final Set<String> announced = new HashSet<>();
+    private static long announcedAt;
+    private static int announcedLevel;
+
+    private record VisibleCard(CardTransition state, Matrix4f pose, Vec3 center, CardPainter.Look look, Player player) {}
 
     /** Called once by the loader entry point, which also registers the keys, commands and events. */
     public static void init() {
         ListeningTags.clientReceiver = ClientMod::onSongPacket;
+        ListeningTags.clientRepeat = ClientMod::onRepeatPacket;
         ListeningTags.clientStatsSummary = packet -> { if (Minecraft.getInstance().screen instanceof StatsScreen screen) screen.onSummary(packet); };
         ListeningTags.clientStatsHistory = packet -> { if (Minecraft.getInstance().screen instanceof StatsScreen screen) screen.onHistory(packet); };
         ListeningTags.clientStatsChanged = () -> { if (Minecraft.getInstance().screen instanceof StatsScreen screen) screen.onStatsChanged(); };
@@ -109,6 +120,12 @@ public final class ClientMod {
         var self = Minecraft.getInstance().player;
         if (self != null && self.getUUID().equals(packet.player())) return;
         cardFor(packet.player()).update(packet.track().sanitized(), System.currentTimeMillis());
+    }
+
+    /** How often someone has played their song in a row. Comes after that song, for our own card too. */
+    private static void onRepeatPacket(RepeatPacket packet) {
+        CardTransition state = TRACKS.get(packet.player());
+        if (state != null) state.repeat(packet.song(), packet.plays());
     }
 
     // /showmymusic and /showallmusic. Opening a screen straight from a command gets overridden when chat closes,
@@ -141,6 +158,8 @@ public final class ClientMod {
         failures = 0;
         clearPopup();
         TRACKS.clear();
+        announced.clear();
+        announcedAt = 0;
         CardAssets.clear();
     }
 
@@ -374,12 +393,14 @@ public final class ClientMod {
 
         Vec3 feet = player.getPosition(partialTick).subtract(camera);
         float height = state.smoothHeight(player.getBbHeight() + 0.85f, now);
+        CardPainter.Look look = CardPainter.look(feet.add(0, height, 0).length());
+        float scale = 0.004f * look.scale();
         Matrix4f pose = new Matrix4f()
                 .translate((float) feet.x, (float) feet.y + height, (float) feet.z)
                 .rotate(ClientCompat.cameraOrientation(mc))
-                .scale(0.004f, -0.004f, 0.004f);
+                .scale(scale, -scale, scale);
         Vector3f center = pose.transformPosition(new Vector3f(0, -CardPainter.HEIGHT / 2f, 0));
-        return new VisibleCard(state, pose, new Vec3(center.x, center.y, center.z));
+        return new VisibleCard(state, pose, new Vec3(center.x, center.y, center.z), look, player);
     }
 
     /** Follows the scoreboard team's name tag visibility rule. */
@@ -425,25 +446,126 @@ public final class ClientMod {
         List<VisibleCard> visibleCards = new ArrayList<>();
         for (Player player : level.players()) {
             VisibleCard card = placeCard(player, mc, camera, partialTick, now);
-            if (card != null) visibleCards.add(card);
+            if (card == null) continue;
+            // Cards ignore depth so they draw over player models. Check terrain separately so walls still hide them.
+            // shortcut: only loaded chunks block the view, so terrain drawn only by Voxy LODs never hides a card; fine while the server only sends players in loaded chunks.
+            var sightline = new ClipContext(camera, camera.add(card.center()), ClipContext.Block.VISUAL,
+                    ClipContext.Fluid.NONE, cameraEntity);
+            if (level.clip(sightline).getType() == HitResult.Type.MISS) visibleCards.add(card);
         }
+        matchSongs(visibleCards, mc, now);
         if (visibleCards.isEmpty()) return;
 
-        // Draw far cards first so nearer ones end up on top.
-        visibleCards.sort(Comparator.comparingDouble((VisibleCard card) -> card.center().lengthSqr()).reversed());
+        // Draw far cards first so nearer ones end up on top, and the one being looked at over all of them.
+        visibleCards.sort(Comparator.comparingDouble((VisibleCard card) -> card.center().lengthSqr()));
+        VisibleCard lookedAt = unstack(visibleCards, mc, now);
         MusicCardRenderer.beginWorld(modelViewMatrix);
         try {
-            for (VisibleCard card : visibleCards) {
-                // Cards ignore depth so they draw over player models. Check terrain separately so walls still hide them.
-                // shortcut: only loaded chunks block the view, so terrain drawn only by Voxy LODs never hides a card; fine while the server only sends players in loaded chunks.
-                var sightline = new ClipContext(camera, camera.add(card.center()), ClipContext.Block.VISUAL,
-                        ClipContext.Fluid.NONE, cameraEntity);
-                if (level.clip(sightline).getType() == HitResult.Type.MISS) {
-                    MusicCardRenderer.draw(card.state(), card.pose(), now);
-                }
+            for (int i = visibleCards.size() - 1; i >= 0; i--) {
+                VisibleCard card = visibleCards.get(i);
+                if (card != lookedAt) MusicCardRenderer.draw(card.state(), card.pose(), card.look(), now);
             }
+            if (lookedAt != null) MusicCardRenderer.draw(lookedAt.state(), lookedAt.pose(), lookedAt.look(), now);
         } finally {
             MusicCardRenderer.endWorld();
         }
+    }
+
+    /**
+     * Lifts cards that would cover a nearer one straight up, as seen from the camera.
+     * Takes the cards nearest first and returns the one in the middle of the view, if any.
+     */
+    private static VisibleCard unstack(List<VisibleCard> cards, Minecraft mc, long now) {
+        var toCamera = ClientCompat.cameraOrientation(mc).conjugate(new org.joml.Quaternionf());
+        List<VisibleCard> ahead = new ArrayList<>(cards.size());
+        List<float[]> rects = new ArrayList<>(cards.size());
+        for (VisibleCard card : cards) {
+            // The bottom middle of the card in camera space, where x is right, y is up and -z is ahead.
+            Vector3f anchor = toCamera.transform(card.pose().getTranslation(new Vector3f()));
+            float depth = -anchor.z;
+            if (depth < 0.1f) continue;
+            float unit = 0.004f * card.look().scale() / depth;
+            float x = anchor.x / depth, y = anchor.y / depth, half = card.look().width() / 2 * unit;
+            ahead.add(card);
+            rects.add(new float[] {x - half, y, x + half, y + CardPainter.HEIGHT * unit});
+        }
+        float[] lifts = CardPainter.stack(rects.toArray(float[][]::new));
+        VisibleCard lookedAt = null;
+        for (int i = 0; i < ahead.size(); i++) {
+            float[] r = rects.get(i);
+            float height = r[3] - r[1];
+            float lift = ahead.get(i).state().smoothLift(lifts[i] / height, now);
+            ahead.get(i).pose().translate(0, -lift * CardPainter.HEIGHT, 0);
+            if (lookedAt == null && r[0] <= 0 && r[2] >= 0 && r[1] + lift * height <= 0 && r[3] + lift * height >= 0) lookedAt = ahead.get(i);
+        }
+        return lookedAt;
+    }
+
+    /**
+     * Marks the cards of people on the same song or artist, and says so when that includes us. Only cards this client
+     * can see take part, so this never gives away a hidden player.
+     */
+    private static void matchSongs(List<VisibleCard> visible, Minecraft mc, long now) {
+        List<CardTransition> states = new ArrayList<>(visible.size() + 1);
+        List<Player> players = new ArrayList<>(visible.size() + 1);
+        CardTransition own = ownCard();
+        if (own != null) {
+            states.add(own); // also in first person
+            players.add(mc.player);
+        }
+        for (VisibleCard card : visible) {
+            if (card.player() != mc.player && card.state().current.active()) {
+                states.add(card.state());
+                players.add(card.player());
+            }
+        }
+        Map<CardTransition, Integer> levels = new HashMap<>();
+        for (int i = 0; i < states.size(); i++) {
+            for (int j = i + 1; j < states.size(); j++) {
+                int level = CardTransition.match(states.get(i).current, states.get(j).current);
+                if (level == 0) continue;
+                levels.merge(states.get(i), level, Math::max);
+                levels.merge(states.get(j), level, Math::max);
+            }
+        }
+        TRACKS.values().forEach(state -> state.matched(levels.getOrDefault(state, 0), now));
+        if (own != null) announce(own.current, states, players, mc, now);
+    }
+
+    /** One line above the hotbar for a new shared song or artist. {@code states} starts with our own. */
+    private static void announce(Track own, List<CardTransition> states, List<Player> players, Minecraft mc, long now) {
+        int best = 0;
+        String bestKey = null, name = "";
+        for (int i = 1; i < states.size(); i++) {
+            int level = CardTransition.match(own, states.get(i).current);
+            if (level <= best) continue;
+            String key = announceKey(players.get(i), own, level);
+            if (announced.contains(key)) continue;
+            best = level;
+            bestKey = key;
+            name = players.get(i).getName().getString();
+        }
+        // Let the last line be read before the next one, unless a shared song beats a shared artist.
+        if (best == 0 || now - announcedAt < 3000 && best <= announcedLevel) return;
+        announced.add(bestKey);
+        // Moving on to other songs by that artist is nothing new.
+        if (best == 2) for (int i = 1; i < states.size(); i++) {
+            if (players.get(i).getName().getString().equals(name)) announced.add(announceKey(players.get(i), own, 1));
+        }
+        announcedAt = now;
+        announcedLevel = best;
+        String what = best == 2 ? own.title() : own.mainArtist();
+        if (what.length() > 40) what = what.substring(0, 39).strip() + "\u2026";
+        Component line = Component.literal("You and " + name + " are both listening to " + what);
+        //#if MC >= 26.1
+        mc.player.sendOverlayMessage(line);
+        //#else
+        mc.player.displayClientMessage(line, true);
+        //#endif
+    }
+
+    private static String announceKey(Player other, Track own, int level) {
+        String what = level == 2 ? own.title() + '\0' + own.mainArtist() : own.mainArtist();
+        return other.getUUID() + " " + level + " " + what.toLowerCase(Locale.ROOT);
     }
 }

@@ -30,6 +30,7 @@ public final class NeoForgeMod {
                                 (packet, context) -> { if (context.player() instanceof ServerPlayer player) server.onSongFromPlayer(packet, player); })
                         .playToServer(StatsPackets.Request.TYPE, StatsPackets.Request.CODEC,
                                 (packet, context) -> { if (context.player() instanceof ServerPlayer player) server.onStatsRequest(packet, player); })
+                        .playToClient(ListeningTags.RepeatPacket.TYPE, ListeningTags.RepeatPacket.CODEC)
                         .playToClient(StatsPackets.Summary.TYPE, StatsPackets.Summary.CODEC)
                         .playToClient(StatsPackets.History.TYPE, StatsPackets.History.CODEC)
                         .playToClient(StatsPackets.Changed.TYPE, StatsPackets.Changed.CODEC));
@@ -40,6 +41,7 @@ public final class NeoForgeMod {
                                 (packet, context) -> { if (context.player() instanceof ServerPlayer player) server.onSongFromPlayer(packet, player); }))
                         .playToServer(StatsPackets.Request.TYPE, StatsPackets.Request.CODEC,
                                 (packet, context) -> { if (context.player() instanceof ServerPlayer player) server.onStatsRequest(packet, player); })
+                        .playToClient(ListeningTags.RepeatPacket.TYPE, ListeningTags.RepeatPacket.CODEC, (packet, context) -> ListeningTags.clientRepeat.accept(packet))
                         .playToClient(StatsPackets.Summary.TYPE, StatsPackets.Summary.CODEC, (packet, context) -> ListeningTags.clientStatsSummary.accept(packet))
                         .playToClient(StatsPackets.History.TYPE, StatsPackets.History.CODEC, (packet, context) -> ListeningTags.clientStatsHistory.accept(packet))
                         .playToClient(StatsPackets.Changed.TYPE, StatsPackets.Changed.CODEC, (packet, context) -> ListeningTags.clientStatsChanged.run()));
