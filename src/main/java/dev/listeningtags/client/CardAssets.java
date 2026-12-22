@@ -41,7 +41,7 @@ public final class CardAssets {
         public long readyAt;
         private long requestedAt, retryAfter;
         private boolean loading, failed, disposed;
-        /** Only for discs: the song, and the picture for each step of a turn, made when a card first shows it. */
+        /** Only for discs: the song, and the picture for each step of a turn, each made when a card first needs it. */
         private String title, artist;
         private ResourceLocation[] steps;
 
@@ -51,9 +51,10 @@ public final class CardAssets {
             if (steps == null) {
                 steps = new ResourceLocation[CardPainter.DISC_STEPS];
                 steps[0] = texture;
-                for (int i = 1; i < steps.length; i++) steps[i] = upload(CardPainter.disc(title, artist, i), CardPainter.DISC);
             }
-            return steps[CardPainter.discStep(now)];
+            int step = CardPainter.discStep(now); // one new picture at most per frame: drawing all at once stutters
+            if (steps[step] == null) steps[step] = upload(CardPainter.disc(title, artist, step), CardPainter.DISC);
+            return steps[step];
         }
 
         public boolean ready() {
@@ -240,7 +241,7 @@ public final class CardAssets {
     private static void dispose(Art art) {
         art.disposed = true;
         if (art.texture != null) release(art.texture);
-        if (art.steps != null) for (int i = 1; i < art.steps.length; i++) release(art.steps[i]); // step 0 is the texture
+        if (art.steps != null) for (int i = 1; i < art.steps.length; i++) if (art.steps[i] != null) release(art.steps[i]); // step 0 is the texture
     }
 
     private static void release(ResourceLocation texture) {
