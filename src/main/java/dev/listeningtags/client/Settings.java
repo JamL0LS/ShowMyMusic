@@ -2,10 +2,13 @@ package dev.listeningtags.client;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import dev.listeningtags.MusicApi;
 import dev.listeningtags.Track;
 import java.io.IOException;
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -70,7 +73,7 @@ public final class Settings {
 
     /**
      * Accepts a bare username or a profile link, with or without https:// (stats.fm/name, stats.fm/user/name,
-     * last.fm/user/name or last.fm/de/user/name), and returns just the username.
+     * last.fm/user/name, last.fm/de/user/name or listenbrainz.org/user/name), and returns just the username.
      */
     public static String profileName(String input, String service) {
         String value = input.strip();
@@ -78,24 +81,36 @@ public final class Settings {
         if (value.contains("/")) {
             URI uri;
             try {
-                uri = new URI(value.contains("://") ? value : "https://" + value);
+                uri = new URI((value.contains("://") ? value : "https://" + value).replace(" ", "%20"));
             } catch (URISyntaxException e) {
                 throw new IllegalArgumentException(PROFILE_HINT);
             }
             String host = uri.getHost() == null ? null : uri.getHost().toLowerCase(Locale.ROOT);
-            String expected = stats ? "stats.fm" : "last.fm";
+            String expected = site(service);
             if (host == null || !(host.equals(expected) || host.equals("www." + expected))) {
                 throw new IllegalArgumentException("Use a " + expected + " profile URL.");
             }
-            List<String> parts = List.of(uri.getPath().split("/"));
+            List<String> parts = List.of(uri.getRawPath().split("/"));
             int name = parts.indexOf("user") + 1;
-            if (name > 0 && name < parts.size()) value = parts.get(name);
+            if (name > 0 && name < parts.size()) value = URLDecoder.decode(parts.get(name).replace("+", "%2B"), StandardCharsets.UTF_8);
             else value = stats && parts.size() > 1 ? parts.get(1) : "";
         }
-        if (!value.matches("[A-Za-z0-9_.-]{1,100}")) {
+        // ListenBrainz usernames can have spaces, slashes and any letters in them.
+        if (!value.matches(service.equals(Track.LISTENBRAINZ) ? "\\P{Cntrl}{1,100}" : "[A-Za-z0-9_.-]{1,100}")) {
             throw new IllegalArgumentException(PROFILE_HINT);
         }
         return value;
+    }
+
+    /** Turns a saved username back into its full profile link. */
+    public static String profileLink(String name, String service) {
+        if (name.isBlank() || name.contains("://")) return name;
+        if (service.equals(Track.STATS_FM)) return "https://stats.fm/" + name;
+        return "https://" + (service.equals(Track.LAST_FM) ? "www." : "") + site(service) + "/user/" + MusicApi.encode(name);
+    }
+
+    private static String site(String service) {
+        return service.equals(Track.LISTENBRAINZ) ? "listenbrainz.org" : service.toLowerCase(Locale.ROOT);
     }
 
     private static Path file() {

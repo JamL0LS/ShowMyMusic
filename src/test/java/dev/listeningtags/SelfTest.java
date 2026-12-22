@@ -62,6 +62,15 @@ public final class SelfTest {
             try { Settings.profileName(link, "Last.fm"); } catch (IllegalArgumentException rejected) { reason = rejected.getMessage(); }
             check(reason.startsWith("Use a ") || reason.startsWith("Enter your "), "not a Last.fm profile, with a readable reason: " + link);
         }
+        for (String name : new String[]{"example", "my name", "a/b", "J\u00fcrgen+1", "50%"}) {
+            check(Settings.profileName(Settings.profileLink(name, "ListenBrainz"), "ListenBrainz").equals(name), "ListenBrainz link round trip: " + name);
+            if (!name.contains("/")) check(Settings.profileName(name, "ListenBrainz").equals(name), "ListenBrainz username: " + name);
+        }
+        for (String link : new String[]{"listenbrainz.org/user/my name/", "https://listenbrainz.org/user/my%20name/stats"})
+            check(Settings.profileName(link, "ListenBrainz").equals("my name"), "ListenBrainz profile link " + link);
+        for (String service : Track.SERVICES)
+            check(Settings.profileName(Settings.profileLink("example", service), service).equals("example"), "profile link round trip: " + service);
+        listenBrainzCheck();
         downloadCheck();
         check(CardPainter.scroll(100, 0) == 0 && CardPainter.scroll(100, 3) > 0, "marquee movement and pause");
         BufferedImage cover = new BufferedImage(104,104,BufferedImage.TYPE_INT_ARGB);
@@ -117,17 +126,40 @@ public final class SelfTest {
             }
         }
         if (args.length > 0 && args[0].equals("live")) {
-            Track live = MusicApi.fetch("stats.fm", args.length > 1 ? args[1] : "example");
+            Track live = MusicApi.fetch(args.length > 2 ? args[2] : "stats.fm", args.length > 1 ? args[1] : "example");
             check(live.active(), "live profile is currently playing");
             BufferedImage art = CardAssets.readArt(MusicApi.download(live.artwork(),4194304));
             check(art.getWidth() == 104, "live album image decoded");
-            System.out.println("Live stats.fm verified: " + live.title() + " / " + live.artist());
+            System.out.println("Live " + live.service() + " verified: " + live.title() + " / " + live.artist());
         }
         //#if MC >= 26.1
         legacyImportCheck();
         //#endif
         System.out.println("All listening, privacy, parser, color and marquee checks passed.");
     }
+    private static void listenBrainzCheck() {
+        String id = "bf9e91ea-8029-4a04-a26a-224e00a83266", json = "{\"payload\":{\"count\":1,\"playing_now\":true,\"listens\":[{\"playing_now\":true,\"track_metadata\":"
+                + "{\"artist_name\":\"Rick Astley\",\"track_name\":\"Never Gonna Give You Up\",\"additional_info\":{\"duration_ms\":222000,\"release_mbid\":\"" + id + "\"}}}]}}";
+        Track song = listenBrainz(json);
+        check(song.title().equals("Never Gonna Give You Up") && song.artist().equals("Rick Astley") && song.progress() == -1 && song.duration() == 222_000, "ListenBrainz song");
+        check(song.service().equals("ListenBrainz") && song.artwork().equals("https://coverartarchive.org/release/" + id + "/front-250"), "ListenBrainz service and cover");
+        check(listenBrainz(json.replace("duration_ms\":222000", "duration\":222")).duration() == 222_000, "ListenBrainz length in seconds");
+        check(listenBrainz(json.replace("release_mbid", "release_group_mbid")).artwork().equals("https://coverartarchive.org/release-group/" + id + "/front-250"), "ListenBrainz cover from the release group");
+        check(listenBrainz(json.replace(id, "../../evil")).artwork().isEmpty(), "ListenBrainz album ID is checked");
+        Track bare = listenBrainz("{\"payload\":{\"listens\":[{\"track_metadata\":{\"artist_name\":\"A\",\"track_name\":\"T\"}}]}}");
+        check(bare.active() && bare.duration() == 0 && bare.artwork().isEmpty(), "ListenBrainz song without length or album");
+        check(!listenBrainz("{\"payload\":{\"count\":0,\"listens\":[]}}").active(), "ListenBrainz with nothing playing");
+        check(!MusicApi.stillPlaying(song, 0, 1000), "ListenBrainz keeps the song itself, so an empty answer means it stopped");
+        check(MusicApi.keepThroughFailure(5, song, 0, 221_000) && !MusicApi.keepThroughFailure(5, song, 0, 222_000), "failed lookups keep a ListenBrainz song until it would have ended");
+        String cover = song.artwork(), file = "archive.org/download/mbid-x/mbid-x-1_thumb250.jpg";
+        check(MusicApi.redirect(cover, "https://" + file).equals("https://" + file) && MusicApi.redirect(cover, "//" + file).equals("https://" + file), "cover redirect to archive.org");
+        check(MusicApi.redirect("https://" + file, "https://ia801.us.archive.org/1/x.jpg").equals("https://ia801.us.archive.org/1/x.jpg"), "archive.org redirect to one of its servers");
+        for (String bad : new String[]{"https://archive.org.evil.test/x", "http://127.0.0.1/x", "https://evil.test/x", "", "::"})
+            check(MusicApi.redirect(cover, bad).isEmpty(), "redirect not followed: " + bad);
+        check(Track.safeArtwork("https://archive.org/download/anything/x.jpg").isEmpty(), "players can't send archive.org uploads as covers");
+        check(new Track("T", "A", "", "Something else", -1, 0).sanitized().service().equals("Last.fm"), "unknown services count as Last.fm");
+    }
+    private static Track listenBrainz(String json) { return MusicApi.listenBrainz(JsonParser.parseString(json).getAsJsonObject()).sanitized(); }
     /** A reply that stops halfway must end in an error, not hang: the mod never polls again while a lookup is running. */
     private static void downloadCheck() throws Exception {
         try (var server = new java.net.ServerSocket(0, 5, java.net.InetAddress.getLoopbackAddress())) {
@@ -145,10 +177,24 @@ public final class SelfTest {
             var lookup = java.util.concurrent.CompletableFuture.supplyAsync(() -> downloadError(url));
             check(lookup.get(20, java.util.concurrent.TimeUnit.SECONDS).equals("Could not reach the service"), "a stalled reply times out");
         }
+        try (var server = new java.net.ServerSocket(0, 5, java.net.InetAddress.getLoopbackAddress())) {
+            Thread page = new Thread(() -> {
+                try (var socket = server.accept()) {
+                    socket.getInputStream().read(new byte[4096]);
+                    socket.getOutputStream().write("HTTP/1.1 200 OK\r\nContent-Length: 21\r\n\r\n<!DOCTYPE html><html>".getBytes());
+                } catch (java.io.IOException ignored) {}
+            });
+            page.setDaemon(true);
+            page.start();
+            String reason = "";
+            try { MusicApi.fetchJson("http://127.0.0.1:" + server.getLocalPort() + "/"); }
+            catch (java.io.IOException e) { reason = e.getMessage(); }
+            check(reason.equals("The service is limiting lookups right now"), "a web page instead of JSON gives a readable reason: " + reason);
+        }
         check(downloadError("http://127.0.0.1:1/").equals("Could not reach the service"), "no connection gives a readable reason, not null");
     }
     private static String downloadError(String url) {
-        try { MusicApi.download(url, 1000, 1); return "no error"; } catch (Exception e) { return String.valueOf(e.getMessage()); }
+        try { MusicApi.download(url, 1000, 1, 0); return "no error"; } catch (Exception e) { return String.valueOf(e.getMessage()); }
     }
     /** A song whose position isn't reported (like Last.fm). */
     private static Track song(String title, String artist, long duration) { return new Track(title, artist, "", "Last.fm", -1, duration); }

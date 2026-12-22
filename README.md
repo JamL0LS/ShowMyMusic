@@ -1,6 +1,6 @@
 # Show My Music
 
-Show My Music puts the song you're listening to above your head. Friends see a small card with the album cover, song and artist, and it updates when your song changes. It works with stats.fm and Last.fm. On a server it also keeps track of what everyone has been playing, so you can see who listens the most.
+Show My Music puts the song you're listening to above your head. Friends see a small card with the album cover, song and artist, and it updates when your song changes. It works with stats.fm, Last.fm and ListenBrainz. On a server it also keeps track of what everyone has been playing, so you can see who listens the most.
 
 ## What it does
 
@@ -28,11 +28,11 @@ The **Leaderboard** tab ranks everyone by listening time, number of different so
 
 You can look at the last week, month, six months, year, or all time. The screen updates while it's open, and there's a refresh button as well.
 
-A play counts once you've heard about 90% of the song, so skipping through a playlist won't pad your numbers. Last.fm songs count after half the song or 4 minutes, whichever comes first, the same rule Last.fm uses for scrobbles. Skipped songs still show up in your recent songs if you listened for at least 30 seconds. Stats are saved with the world and survive a restart.
+A play counts once you've heard about 90% of the song, so skipping through a playlist won't pad your numbers. Last.fm songs count after half the song or 4 minutes, whichever comes first, the same rule Last.fm uses for scrobbles, and ListenBrainz songs count the same way. Skipped songs still show up in your recent songs if you listened for at least 30 seconds. Stats are saved with the world and survive a restart.
 
-## stats.fm or Last.fm?
+## stats.fm, Last.fm or ListenBrainz?
 
-Both work, but use stats.fm if you can. It tells the mod exactly where you are in a song, which means:
+All three work, but use stats.fm if you can. It tells the mod exactly where you are in a song, which means:
 
 - your card shows a progress bar with the time
 - songs appear on your card sooner
@@ -40,15 +40,19 @@ Both work, but use stats.fm if you can. It tells the mod exactly where you are i
 
 Last.fm only reports what you're playing, not how far in you are. Last.fm cards have no progress bar, and play counts are more of an estimate. Last.fm also keeps showing a song as playing until it would have ended, even after you pause or stop, so your card can stay up for a bit after the music stops. If Last.fm doesn't know the song's length, your card stays up for a minute after Last.fm stops showing it.
 
+ListenBrainz works much like Last.fm: no progress bar, and a song stays up until it would have ended, or for ten minutes if your music app didn't send its length. Covers only show when your music app sends ListenBrainz the album's MusicBrainz ID. Navidrome does; many others don't, and those songs get a music note instead. ListenBrainz also sometimes turns apps away with a browser check. The mod keeps your song up and tries again, but a song change can show up late when that happens.
+
 To use stats.fm, paste your profile link (like `https://stats.fm/yourname`). Turn on **Currently Playing** in your stats.fm privacy settings, and make sure your music app is synced with stats.fm.
 
 To use Last.fm, paste your profile link or just your username. Your music app has to send **Now Playing** to Last.fm (scrobbling).
 
-Neither service needs an API key or password.
+To use ListenBrainz, paste your profile link or just your username. Your music app has to send **Now Playing** to ListenBrainz.
+
+None of them need an API key or password.
 
 ### Not on Spotify?
 
-stats.fm's live song only works with Spotify. For other apps, pick Last.fm in the mod and get your app to send what you're playing to Last.fm:
+stats.fm's live song only works with Spotify. For other apps, pick Last.fm in the mod and get your app to send what you're playing to Last.fm (or use ListenBrainz the same way, if your app supports it):
 
 - **TIDAL:** turn on Last.fm scrobbling in TIDAL's settings.
 - **YouTube Music:** it can't do this on its own. Use the free [Web Scrobbler](https://web-scrobbler.com/) browser extension on desktop, or [Pano Scrobbler](https://github.com/kawaiiDango/pano-scrobbler) on Android.
@@ -67,7 +71,7 @@ Each Minecraft version has its own jar, named like `show-my-music-fabric-1.21.4-
 ## Getting started
 
 1. In a world, type `/showmymusic`.
-2. On the **Music Account** tab, pick stats.fm or Last.fm, paste your profile link, and click **Save & connect**.
+2. On the **Music Account** tab, pick stats.fm, Last.fm or ListenBrainz, paste your profile link, and click **Save & connect**.
 3. Play some music. Your card should show up within a few seconds.
 
 ## Settings
@@ -75,8 +79,8 @@ Each Minecraft version has its own jar, named like `show-my-music-fabric-1.21.4-
 Open the settings with `/showmymusic` or from the Mods menu.
 
 **Music Account**
-- **Music service:** stats.fm or Last.fm
-- **Profile link:** your stats.fm or Last.fm profile
+- **Music service:** stats.fm, Last.fm or ListenBrainz
+- **Profile link:** your profile on that service
 - **Share my music:** turn it off to stop sending your song to the server
 
 **Display**
@@ -98,7 +102,7 @@ You can bind a key to each one under **Options → Controls → Key Binds → Sh
 
 ## Privacy
 
-The server only gets the song title, artist and cover link you're sharing. It never sees your password or your stats.fm or Last.fm username. If you use Last.fm, the mod sends your Last.fm username to a small lookup server run for this mod, which asks Last.fm what you're playing. Your stats.fm username only goes to stats.fm. Turn off **Share my music** and nothing is sent. Your card is also cleared when you leave the server.
+The server only gets the song title, artist and cover link you're sharing. It never sees your password or your username on any music service. If you use Last.fm, the mod sends your Last.fm username to a small lookup server run for this mod, which asks Last.fm what you're playing. Your stats.fm or ListenBrainz username only goes to that service. Turn off **Share my music** and nothing is sent. Your card is also cleared when you leave the server.
 
 ## Changelog
 
@@ -106,6 +110,7 @@ The server only gets the song title, artist and cover link you're sharing. It ne
 
 **New**
 - Fabric and NeoForge support for Minecraft 26.4.
+- ListenBrainz support. Pick it under **Music service** and paste your profile link or username. Covers show when your music app sends the album's MusicBrainz ID.
 
 **Fixes**
 - Song updates no longer stop until you restart the game when a connection drops halfway through a lookup.
@@ -114,6 +119,8 @@ The server only gets the song title, artist and cover link you're sharing. It ne
 - Covers keep loading when more than 64 different ones are on screen.
 - When the service can't be reached, the settings say so instead of showing "null".
 - Last.fm songs no longer disappear partway through when Last.fm doesn't know the song's length or a lookup briefly fails. A song of unknown length stays up for a minute after Last.fm stops reporting it, and a different song still replaces it right away.
+- A Last.fm song no longer disappears for a moment when Last.fm can't be reached for a while.
+- The help text in the settings is easier to read on older Minecraft versions.
 - NeoForge no longer refuses to load the mod on beta NeoForge builds with "requires neoforge 21.x or above". Every Minecraft version now works on its oldest NeoForge build, so you don't need the newest one.
 
 **Changes**

@@ -1,6 +1,7 @@
 package dev.listeningtags;
 
 import static dev.listeningtags.Track.LAST_FM;
+import static dev.listeningtags.Track.LISTENBRAINZ;
 import static dev.listeningtags.Track.STATS_FM;
 
 import com.google.gson.JsonArray;
@@ -23,11 +24,14 @@ import java.util.List;
 import java.util.Properties;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Pattern;
 
-/** Fetches the current song from stats.fm or Last.fm. */
+/** Fetches the current song from stats.fm, Last.fm or ListenBrainz. */
 public final class MusicApi {
     private static final HttpClient HTTP = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(8)).build();
-    private static final String USER_AGENT = "ShowMyMusic (Minecraft mod)";
+    private static final Properties BUILD = loadBuildProperties();
+    /** ListenBrainz blocks clients that don't say what they are, which version, and where to reach whoever maintains them. */
+    private static final String USER_AGENT = "ShowMyMusic/" + BUILD.getProperty("version", "dev") + " ( https://github.com/JamL0LS/ShowMyMusic )";
     private static final int MAX_JSON_BYTES = 256 * 1024;
     private static final long MAX_RETRY_AFTER_MS = 10 * 60 * 1000;
 
@@ -54,7 +58,11 @@ public final class MusicApi {
      * True while {@code last}, a Last.fm song first seen at {@code seenAt}, should still be playing by its length.
      */
     public static boolean stillPlaying(Track last, long seenAt, long now) {
-        if (!last.active() || !LAST_FM.equals(last.service())) return false;
+        return LAST_FM.equals(last.service()) && withinLength(last, seenAt, now);
+    }
+
+    private static boolean withinLength(Track last, long seenAt, long now) {
+        if (!last.active()) return false;
         // Unknown length: lastfmPlayStart moves seenAt to every poll that still reports the song, so this counts from
         // when Last.fm last reported it.
         return now - seenAt < (last.duration() > 0 ? last.duration() : LASTFM_UNKNOWN_HOLD_MS);
@@ -68,14 +76,14 @@ public final class MusicApi {
 
     /**
      * Whether a failed lookup keeps our card: one failure doesn't mean the music stopped, so keep it through a couple,
-     * or for as long as a Last.fm song would still be playing.
+     * or for as long as a Last.fm or ListenBrainz song would still be playing.
      */
     public static boolean keepThroughFailure(int failures, Track last, long seenAt, long now) {
-        return failures < 3 || stillPlaying(last, seenAt, now);
+        return failures < 3 || withinLength(last, seenAt, now);
     }
 
     /**
-     * When the current play of {@code track} started, given the last Last.fm song we saw and when its play started.
+     * When the current play of {@code track} started, given the last song we saw and when its play started.
      * Still reported after a full length means it's on repeat, so a new play starts now.
      */
     public static long lastfmPlayStart(Track last, long start, Track track, long now) {
@@ -92,6 +100,9 @@ public final class MusicApi {
             JsonObject json = fetchJson("https://api.stats.fm/api/v1/users/" + encode(profile) + "/streams/current");
             if (json.has("error")) throw new IOException(service + ": " + text(json, "message"));
             return stats(json).sanitized();
+        }
+        if (LISTENBRAINZ.equals(service)) {
+            return listenBrainz(fetchJson("https://api.listenbrainz.org/1/user/" + encode(profile) + "/playing-now")).sanitized();
         }
         if (!usesLastfmGateway()) throw new IOException("Last.fm isn't available in this build");
         return gateway(fetchJson(LASTFM_GATEWAY + "/v1/lastfm/" + encode(profile))).sanitized();
@@ -117,12 +128,45 @@ public final class MusicApi {
                 number(item, "progressMs", -1), number(track, "durationMs", 0), artists.isEmpty() ? "" : artists.get(0));
     }
 
-    /** Downloads at most {@code limit} bytes, failing on non-200 responses or anything larger. */
-    public static byte[] download(String url, int limit) throws IOException, InterruptedException {
-        return download(url, limit, 12);
+    /** ListenBrainz passes on what the player's music app sent it, so the length and the album ID can be missing. */
+    public static Track listenBrainz(JsonObject root) {
+        JsonObject payload = object(root, "payload");
+        JsonArray listens = payload == null ? new JsonArray() : array(payload, "listens");
+        JsonObject track = listens.isEmpty() ? null : object(listens.get(0).getAsJsonObject(), "track_metadata");
+        if (track == null) return Track.EMPTY;
+        JsonObject info = object(track, "additional_info");
+        if (info == null) info = new JsonObject();
+        return new Track(text(track, "track_name"), text(track, "artist_name"), coverArtArchive(info), LISTENBRAINZ, -1,
+                number(info, "duration_ms", number(info, "duration", 0) * 1000));
     }
 
-    static byte[] download(String url, int limit, int timeoutSeconds) throws IOException, InterruptedException {
+    /** The Cover Art Archive's front cover for the album ID in a listen, or "" without one. */
+    private static String coverArtArchive(JsonObject info) {
+        String release = text(info, "release_mbid"), group = text(info, "release_group_mbid");
+        if (MBID.matcher(release).matches()) return "https://coverartarchive.org/release/" + release + "/front-250";
+        return MBID.matcher(group).matches() ? "https://coverartarchive.org/release-group/" + group + "/front-250" : "";
+    }
+
+    private static final Pattern MBID = Pattern.compile("[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}");
+
+    /**
+     * Where a redirect leads, or "" if it shouldn't be followed. Only the Cover Art Archive needs them: its images are
+     * kept on archive.org, which isn't an artwork host itself because anyone can upload anything there.
+     */
+    static String redirect(String url, String location) {
+        try {
+            return Track.safeUrl(URI.create(url).resolve(location).toString(), List.of("archive.org"));
+        } catch (IllegalArgumentException invalid) {
+            return "";
+        }
+    }
+
+    /** Downloads at most {@code limit} bytes, failing on non-200 responses or anything larger. */
+    public static byte[] download(String url, int limit) throws IOException, InterruptedException {
+        return download(url, limit, 12, 3);
+    }
+
+    static byte[] download(String url, int limit, int timeoutSeconds, int redirects) throws IOException, InterruptedException {
         HttpRequest request = HttpRequest.newBuilder(URI.create(url))
                 .timeout(Duration.ofSeconds(timeoutSeconds))
                 .header("User-Agent", USER_AGENT)
@@ -132,6 +176,10 @@ public final class MusicApi {
         try {
             HttpResponse<InputStream> response = HTTP.send(request, HttpResponse.BodyHandlers.ofInputStream());
             try (InputStream body = response.body()) {
+                if (response.statusCode() / 100 == 3 && redirects > 0) {
+                    String next = redirect(url, response.headers().firstValue("Location").orElse(""));
+                    if (!next.isEmpty()) return download(next, limit, timeoutSeconds, redirects - 1);
+                }
                 if (response.statusCode() != 200) {
                     String retryAfter = response.headers().firstValue("Retry-After").orElse(null);
                     throw new ServiceException(response.statusCode(), retryAfterMillis(retryAfter, System.currentTimeMillis()));
@@ -172,12 +220,19 @@ public final class MusicApi {
         }
     }
 
-    private static String loadGatewayUrl() {
+    private static Properties loadBuildProperties() {
+        Properties properties = new Properties();
         try (InputStream input = MusicApi.class.getResourceAsStream("/showmymusic-service.properties")) {
-            if (input == null) return "";
-            Properties properties = new Properties();
-            properties.load(input);
-            String url = properties.getProperty("lastfmGatewayUrl", "").strip().replaceAll("/+$", "");
+            if (input != null) properties.load(input);
+        } catch (Exception ignored) {
+            // Without it Last.fm says it isn't available; the other services still work.
+        }
+        return properties;
+    }
+
+    private static String loadGatewayUrl() {
+        try {
+            String url = BUILD.getProperty("lastfmGatewayUrl", "").strip().replaceAll("/+$", "");
             if (url.isEmpty()) return "";
 
             URI uri = URI.create(url);
@@ -189,8 +244,10 @@ public final class MusicApi {
         }
     }
 
-    private static JsonObject fetchJson(String url) throws IOException, InterruptedException {
+    static JsonObject fetchJson(String url) throws IOException, InterruptedException {
         String body = new String(download(url, MAX_JSON_BYTES), StandardCharsets.UTF_8);
+        // ListenBrainz sometimes answers apps with its "Verifying your browser" page. Only waiting helps.
+        if (body.startsWith("<")) throw new IOException("The service is limiting lookups right now");
         return JsonParser.parseString(body).getAsJsonObject();
     }
 
@@ -206,8 +263,9 @@ public final class MusicApi {
         return url.replace("://lastfm-img.freetls.fastly.net/", "://lastfm.freetls.fastly.net/");
     }
 
-    private static String encode(String value) {
-        return URLEncoder.encode(value, StandardCharsets.UTF_8);
+    /** Encodes a username for use as one part of a URL's path. */
+    public static String encode(String value) {
+        return URLEncoder.encode(value, StandardCharsets.UTF_8).replace("+", "%20");
     }
 
     private static JsonObject object(JsonObject json, String key) {

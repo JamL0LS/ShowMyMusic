@@ -126,7 +126,6 @@ subprojects { p ->
         swaps['GuiGraphics'] = 'GuiGraphicsExtractor'
         swaps['graphics.drawString'] = 'graphics.text'
         swaps['graphics.drawCenteredString'] = 'graphics.centeredText'
-        swaps['graphics.drawWordWrap'] = 'graphics.textWithWordWrap'
         swaps['PlayerFaceRenderer.draw'] = 'PlayerFaceExtractor.extractRenderState'
         swaps['PlayerFaceRenderer'] = 'PlayerFaceExtractor'
         swaps['net.minecraft.client.renderer.LightTexture'] = 'net.minecraft.util.LightCoordsUtil'
@@ -229,7 +228,7 @@ subprojects { p ->
         inputs.property('lastfmGatewayUrl', gatewayUrl)
         inputs.properties(metadata)
         filesMatching(['fabric.mod.json', 'META-INF/neoforge.mods.toml']) { expand(metadata) }
-        from(rootProject.file('src/main/templates')) { expand(lastfmGatewayUrl: gatewayUrl.get()) }
+        from(rootProject.file('src/main/templates')) { expand(lastfmGatewayUrl: gatewayUrl.get(), version: rootProject.mod_version) }
     }
 
     // SelfTest is a plain main() that checks parsing, packets, colors and animation timing.

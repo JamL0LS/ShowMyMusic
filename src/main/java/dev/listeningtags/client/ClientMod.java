@@ -66,9 +66,9 @@ public final class ClientMod {
     private static int failures;
     /** Polls in a row that found nothing playing while our card still showed a song. */
     private static int emptyPolls;
-    /** The last Last.fm song we saw playing and when we first saw it, to bridge Last.fm dropping it early. */
-    private static Track lastfmSong = Track.EMPTY;
-    private static long lastfmSongSeenAt;
+    /** The last Last.fm or ListenBrainz song we saw playing and since when, to bridge failed lookups and Last.fm dropping it early. */
+    private static Track heldSong = Track.EMPTY;
+    private static long heldSongSeenAt;
     private static boolean openRequested, openStatsRequested;
 
     // First-person popup state.
@@ -138,7 +138,7 @@ public final class ClientMod {
         }
         generation++;
         emptyPolls = 0;
-        lastfmSong = Track.EMPTY;
+        heldSong = Track.EMPTY;
         nextPoll = 0;
         failures = 0;
         clearPopup();
@@ -155,7 +155,7 @@ public final class ClientMod {
     public static void changed() {
         generation++;
         emptyPolls = 0;
-        lastfmSong = Track.EMPTY;
+        heldSong = Track.EMPTY;
         nextPoll = System.currentTimeMillis() + 1100;
         failures = 0;
         publish(Track.EMPTY);
@@ -288,7 +288,7 @@ public final class ClientMod {
                 Track track = MusicApi.fetch(service, profile);
                 mc.execute(() -> onPollSuccess(token, service, track));
             } catch (Exception e) {
-                String message = e instanceof IOException ? e.getMessage() : "Could not read the service response.";
+                String message = e instanceof IOException ? e.getMessage() : "Could not read the service response";
                 long retryAfter = e instanceof MusicApi.ServiceException serviceError ? serviceError.retryAfterMillis : 0;
                 mc.execute(() -> onPollFailure(token, message, retryAfter));
             }
@@ -309,10 +309,10 @@ public final class ClientMod {
         // Last.fm stops reporting "now playing" partway through long songs when the music app doesn't send their length,
         // so keep a Last.fm song we've seen until its length has passed. A different song still replaces it at once.
         if (track.active()) {
-            lastfmSongSeenAt = MusicApi.lastfmPlayStart(lastfmSong, lastfmSongSeenAt, track, now);
-            lastfmSong = Track.LAST_FM.equals(track.service()) ? track : Track.EMPTY;
-        } else if (MusicApi.stillPlaying(lastfmSong, lastfmSongSeenAt, now)) {
-            track = lastfmSong;
+            heldSongSeenAt = MusicApi.lastfmPlayStart(heldSong, heldSongSeenAt, track, now);
+            heldSong = Track.STATS_FM.equals(track.service()) ? Track.EMPTY : track;
+        } else if (MusicApi.stillPlaying(heldSong, heldSongSeenAt, now)) {
+            track = heldSong;
         }
         // Services report nothing playing for a moment between songs. Clearing the card then would fade it out and the
         // next song back in from nothing, so wait for a second empty answer and let a song change crossfade instead.
@@ -330,11 +330,14 @@ public final class ClientMod {
         failures = Math.min(failures + 1, 5);
         long backoff = Math.min(MAX_BACKOFF_MS, 10_000L << failures);
         long now = System.currentTimeMillis();
+        CardTransition own = ownCard();
+        boolean keep = own != null && MusicApi.keepThroughFailure(failures, heldSong, heldSongSeenAt, now);
+        // While a song is kept, try again before it goes stale.
+        if (keep) backoff = Math.min(backoff, ListeningTags.STALE_AFTER_MS - 5_000);
         nextPoll = now + Math.max(retryAfter, backoff);
         status = message + ". Trying again soon.";
         // Re-send the kept song, or our card and everyone's copy of it count as stopped after 45 s without an update.
-        CardTransition own = ownCard();
-        publish(own != null && MusicApi.keepThroughFailure(failures, lastfmSong, lastfmSongSeenAt, now) ? own.current : Track.EMPTY);
+        publish(keep ? own.current : Track.EMPTY);
     }
 
     private static void clearPopup() {

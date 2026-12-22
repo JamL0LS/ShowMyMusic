@@ -1,8 +1,11 @@
 package dev.listeningtags.client;
 
 import static dev.listeningtags.Track.LAST_FM;
+import static dev.listeningtags.Track.LISTENBRAINZ;
 import static dev.listeningtags.Track.STATS_FM;
+import static dev.listeningtags.client.Settings.profileLink;
 
+import dev.listeningtags.Track;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
@@ -19,7 +22,7 @@ import net.minecraft.util.FormattedCharSequence;
  * (Save & connect, Done or Esc); Display changes apply and save as soon as they're clicked.
  */
 public final class ConfigScreen extends ModScreen {
-    private static final int ROW = 24, MUTED = 0xFF8A90A0, GOOD = 0xFF92DBAF, WARN = 0xFFE7C57E, BAD = 0xFFFFAAAA;
+    private static final int ROW = 24, GOOD = 0xFF92DBAF, WARN = 0xFFE7C57E, BAD = 0xFFFFAAAA;
     private static final String[] SIZE_NAMES = {"Small", "Normal", "Large"};
     private static final int[] DISTANCES = {16, 32, 64, 128, 0};
 
@@ -36,7 +39,7 @@ public final class ConfigScreen extends ModScreen {
     public ConfigScreen(Screen parent) {
         super("Show My Music", parent);
         Settings settings = ClientMod.settings;
-        service = LAST_FM.equals(settings.service) ? LAST_FM : STATS_FM;
+        service = Track.SERVICES.contains(settings.service) ? settings.service : STATS_FM;
         profileText = profileLink(settings.profile, service);
         sharing = settings.enabled;
     }
@@ -72,7 +75,7 @@ public final class ConfigScreen extends ModScreen {
     }
 
     private void initAccount(int half) {
-        addRenderableWidget(ClientCompat.cycle(Component::literal, service).withValues(STATS_FM, LAST_FM)
+        addRenderableWidget(ClientCompat.cycle(Component::literal, service).withValues(STATS_FM, LAST_FM, LISTENBRAINZ)
                 .displayOnlyValue().create(controlX, row("Music service"), controlWidth, 20, Component.literal("Music service"),
                         (button, value) -> {
                             service = value;
@@ -80,9 +83,10 @@ public final class ConfigScreen extends ModScreen {
                         }));
 
         EditBox profile = new EditBox(font, controlX, row("Profile link"), controlWidth, 20, Component.literal("Profile link"));
-        profile.setMaxLength(200);
+        profile.setMaxLength(500); // a ListenBrainz name with other letters gets long once it's encoded in the link
         profile.setValue(profileText);
-        profile.setHint(Component.literal(service.equals(STATS_FM) ? "stats.fm/yourname" : "last.fm/user/yourname"));
+        profile.setHint(Component.literal(service.equals(STATS_FM) ? "stats.fm/yourname"
+                : service.equals(LAST_FM) ? "last.fm/user/yourname" : "listenbrainz.org/user/yourname"));
         profile.setResponder(value -> profileText = value);
         addRenderableWidget(profile);
         setInitialFocus(profile);
@@ -132,12 +136,6 @@ public final class ConfigScreen extends ModScreen {
 
     private void apply(Consumer<Settings> change) {
         error = ClientMod.update(change) ? "" : Settings.SAVE_ERROR;
-    }
-
-    /** Turns a saved username back into the full link shown in the text box. */
-    private static String profileLink(String name, String service) {
-        if (name.isBlank() || name.contains("://")) return name;
-        return (service.equals(STATS_FM) ? "https://stats.fm/" : "https://www.last.fm/user/") + name;
     }
 
     /** Checks and saves the Music Account tab, then reconnects. Returns false (and shows why) if something's wrong. */
@@ -198,10 +196,15 @@ public final class ConfigScreen extends ModScreen {
             return;
         }
 
-        String help = service.equals(LAST_FM)
-                ? "Just your Last.fm username is needed. Your music app has to send Now Playing to Last.fm."
-                : "Turn on Currently Playing in your stats.fm privacy settings, and keep your music app synced with stats.fm.";
-        graphics.drawWordWrap(font, Component.literal(help), left, textTop, width, MUTED);
+        String help = service.equals(STATS_FM)
+                ? "Turn on Currently Playing in your stats.fm privacy settings, and keep your music app synced with stats.fm."
+                : "Just your " + service + " username is needed. Your music app has to send Now Playing to " + service + ".";
+        // Line by line, because older versions draw wrapped text without a shadow and it's hard to read against the sky.
+        int helpY = textTop;
+        for (FormattedCharSequence line : font.split(Component.literal(help), width)) {
+            graphics.drawString(font, line, left, helpY, LABEL_COLOR);
+            helpY += 9;
+        }
 
         boolean relay = ClientMod.relayAvailable();
         boolean sharingSong = ClientMod.settings.enabled && !ClientMod.settings.profile.isBlank();
