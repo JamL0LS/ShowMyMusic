@@ -200,14 +200,24 @@ def bbox_of(mask):
     return None if len(xs) == 0 else (xs.min(), ys.min(), xs.max() + 1, ys.max() + 1)
 
 
+def main_run(n):
+    """(start, end) of the heaviest run of dense lines in a line count, gaps of up to 8 px bridged; None without one."""
+    idx = np.nonzero(n >= max(3, n.max() * 0.3))[0]
+    if not len(idx):
+        return None
+    best = max(np.split(idx, np.nonzero(np.diff(idx) > 8)[0] + 1), key=lambda r: n[r].sum())
+    return best[0], best[-1] + 1
+
+
 def blob(a, rgb, tol=24, min_px=300):
     """Bounding box of the largest region of one colour, rows and columns trimmed of stray pixels."""
     mask = near(a, rgb, tol)
-    cols, rows = mask.sum(axis=0), mask.sum(axis=1)
     if mask.sum() < min_px:
         return None
-    xs, ys = np.nonzero(cols >= max(3, cols.max() * 0.3))[0], np.nonzero(rows >= max(3, rows.max() * 0.3))[0]
-    return (xs.min(), ys.min(), xs.max() + 1, ys.max() + 1)
+    xs = main_run(mask.sum(axis=0))
+    ys = xs and main_run(mask[:, xs[0]:xs[1]].sum(axis=1))  # only these columns: another patch's rows drop out
+    xs = ys and main_run(mask[ys[0]:ys[1]].sum(axis=0))
+    return (xs[0], ys[0], xs[1], ys[1]) if xs else None
 
 
 def median(z):
@@ -335,6 +345,9 @@ def self_check():
 
     good = arr(scene())
     assert solid_check(good, ORANGE) == "", solid_check(good, ORANGE)
+    flower = scene()
+    ImageDraw.Draw(flower).rectangle([515, 540, 544, 569], fill=ORANGE)  # a second, smaller patch lower down
+    assert blob(arr(flower), ORANGE) == (507, 157, 560, 210), blob(arr(flower), ORANGE)
     for name, patch in (("cloud", [545, 140, 640, 165]), ("sky", [505, 195, 700, 215]), ("cover", [515, 170, 545, 190])):
         img = scene()
         ImageDraw.Draw(img).ellipse(patch, fill=(250, 250, 250) if name == "cloud" else (120, 170, 255))
