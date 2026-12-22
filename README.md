@@ -106,6 +106,11 @@ The server only gets the song title, artist and cover link you're sharing. It ne
 
 ## Changelog
 
+### 1.4.9 (not released yet)
+
+**Changes**
+- Mostly black, white or grey album covers now give the card their bit of color, if it fills at least 5% of the cover. Before, those cards were plain black, white or grey.
+
 ### 1.4.8
 
 **New**

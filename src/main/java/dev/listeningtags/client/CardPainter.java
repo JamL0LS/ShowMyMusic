@@ -15,13 +15,13 @@ public final class CardPainter {
     private static final long POPUP_HOLD_MS = 10_000;
     private static final double SCROLL_SPEED = 30, SCROLL_PAUSE_S = 1.5;
 
-    private static final int HUES = 24, MIN_CHROMA = 48, MIN_COLORFUL_PERCENT = 15;
+    private static final int HUES = 24, MIN_CHROMA = 48, MIN_COLORFUL_PERCENT = 5;
 
     /**
      * The cover's main color. Colorful pixels are grouped by hue (each group with its neighbours, so a color sitting
-     * on a group boundary isn't split), and if at least 15% of the cover is colorful the biggest group wins, averaged.
+     * on a group boundary isn't split), and if at least 5% of the cover is colorful the biggest group wins, averaged.
      * Without this, a flat black, white or grey background beats a colorful subject that spreads over many shades.
-     * Mostly grey covers fall back to their most common shade, after rounding each channel to 5 bits.
+     * Covers with less color than that fall back to their most common shade, after rounding each channel to 5 bits.
      */
     public static int dominant(BufferedImage image) {
         if (image == null) return FALLBACK;

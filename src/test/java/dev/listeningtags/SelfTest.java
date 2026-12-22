@@ -85,8 +85,10 @@ public final class SelfTest {
         int moodyColor = CardPainter.dominant(moody);
         check((moodyColor & 255) > 150 && (moodyColor >> 16 & 255) < 80, "colorful subject beats a flat dark background");
         BufferedImage grey = new BufferedImage(104,104,BufferedImage.TYPE_INT_ARGB);
-        for (int y = 0; y < 104; y++) for (int x = 0; x < 104; x++) grey.setRGB(x, y, x < 95 ? 0xff808080 : 0xffff0000);
+        for (int y = 0; y < 104; y++) for (int x = 0; x < 104; x++) grey.setRGB(x, y, x < 101 ? 0xff808080 : 0xffff0000);
         check(CardPainter.dominant(grey) == 0x808080, "mostly grey cover stays grey");
+        for (int y = 0; y < 104; y++) for (int x = 95; x < 104; x++) grey.setRGB(x, y, 0xffff0000);
+        check(CardPainter.dominant(grey) == 0xff0000, "small bit of color beats a grey cover");
         check(CardPainter.mix(0xff0000, 0x0000ff, 0.5f) == 0x800080, "background color interpolation");
         check(CardPainter.gradient(0, 0) == 0 && CardPainter.gradient(1, 1) == 1, "gradient endpoints");
         check(CardPainter.gradient(0.5f, 0) > CardPainter.gradient(0.5f, 1), "soft color sweep");
