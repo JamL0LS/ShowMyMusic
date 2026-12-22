@@ -132,13 +132,15 @@ final class ClientCompat {
         //#endif
     }
 
-    /** A cycle button builder starting on {@code initial}. */
+    /** A cycle button builder over {@code values}, starting on {@code initial}. */
+    @SafeVarargs
     static <T> net.minecraft.client.gui.components.CycleButton.Builder<T> cycle(
-            java.util.function.Function<T, net.minecraft.network.chat.Component> label, T initial) {
+            java.util.function.Function<T, net.minecraft.network.chat.Component> label, T initial, T... values) {
         //#if MC >= 1.21.11
-        return net.minecraft.client.gui.components.CycleButton.builder(label, initial);
+        return net.minecraft.client.gui.components.CycleButton.builder(label, initial).withValues(values);
         //#else
-        return net.minecraft.client.gui.components.CycleButton.builder(label).withInitialValue(initial);
+        // Values first: withInitialValue looks up its place among them, or the first click starts from the top.
+        return net.minecraft.client.gui.components.CycleButton.builder(label).withValues(values).withInitialValue(initial);
         //#endif
     }
 }

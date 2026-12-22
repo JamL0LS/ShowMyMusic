@@ -32,7 +32,7 @@ public final class StatsScreen extends ModScreen {
     private static final int ROW = 20, LINE = 12, SONG = 14, GAP = 2, SCROLLBAR = 6;
     private static final int MUTED = 0xFF8A90A0, ONLINE = 0xFF55FF55, GOLD = 0xFFFFD700, SILVER = 0xFFC0C0C0, BRONZE = 0xFFCD7F32;
     private static final int WALKED_ROW = 28, COPY_WIDTH = 50;
-    private static final long COPIED_MS = 1500;
+    private static final long COPIED_MS = 1500, GLIDE_MS = 300;
     private static final int[] RANGE_DAYS = {7, 30, 182, 365, 0};
     private static final String[] RANGE_NAMES = {"1 week", "1 month", "6 months", "1 year", "All time"};
     private static final String[] SORT_NAMES = {"Listening time", "Different songs", "Top artist"};
@@ -51,6 +51,8 @@ public final class StatsScreen extends ModScreen {
     private long copiedAt;
     private boolean keyUsed;
     private int range, sort;
+    /** Leaderboard rows on their way to a new place. */
+    private final Map<UUID, Glide> glides = new HashMap<>();
     private List<Entry> players; // null while loading
     private final Map<UUID, List<Recent>> histories = new HashMap<>();
     private UUID expanded;
@@ -112,6 +114,7 @@ public final class StatsScreen extends ModScreen {
     }
 
     private void showWalked() {
+        glides.clear();
         walked = true;
         leaderboard = false;
         expanded = null;
@@ -211,6 +214,7 @@ public final class StatsScreen extends ModScreen {
     }
 
     private void showTab(boolean leaderboardTab, UUID expand) {
+        glides.clear(); // opening a tab doesn't glide
         walked = false;
         leaderboard = leaderboardTab;
         expanded = expand;
@@ -244,6 +248,25 @@ public final class StatsScreen extends ModScreen {
             case 2 -> entry.topArtistPlays();
             default -> entry.listenedMs();
         };
+    }
+
+    /** Where a row is drawn while it glides to a new place. */
+    public static final class Glide {
+        private int from, to;
+        private long since;
+
+        public Glide(int top) {
+            from = to = top;
+        }
+
+        public int at(int top, long now) {
+            if (top != to) {
+                from = at(to, now);
+                to = top;
+                since = now;
+            }
+            return Math.round(to + (from - to) * (1 - CardPainter.ease((now - since) / (double) GLIDE_MS)));
+        }
     }
 
     private int rowHeight(Entry entry) {
@@ -298,10 +321,19 @@ public final class StatsScreen extends ModScreen {
         UUID self = minecraft.player == null ? null : minecraft.player.getUUID();
         boolean inList = mouseY >= listTop && mouseY < listBottom;
         graphics.enableScissor(left, listTop, panelRight, listBottom);
+        long now = System.currentTimeMillis();
+        boolean glide = leaderboard && ClientMod.moves();
+        // Forgets rows that left the list, so they just appear if they come back.
+        glides.keySet().retainAll(glide ? rows.stream().map(Entry::player).toList() : List.of());
         for (int i = 0; i < rows.size(); i++) {
             int y = listTop + tops[i] - (int) scroll;
-            if (y + rowHeight(rows.get(i)) < listTop || y > listBottom) continue;
+            // The mouse goes by the row's final place.
             boolean hover = inList && mouseX >= left && mouseX < rowRight && mouseY >= y && mouseY < y + ROW;
+            if (glide) {
+                int top = tops[i];
+                y += glides.computeIfAbsent(rows.get(i).player(), id -> new Glide(top)).at(top, now) - top;
+            }
+            if (y + rowHeight(rows.get(i)) < listTop || y > listBottom) continue;
             drawRow(graphics, rows.get(i), i, y, hover, rows.get(i).player().equals(self));
         }
         graphics.disableScissor();

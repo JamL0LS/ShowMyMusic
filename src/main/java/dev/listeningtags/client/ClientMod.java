@@ -20,6 +20,7 @@ import java.util.function.Consumer;
 import java.util.function.Predicate;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.animal.Parrot;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -49,6 +50,8 @@ public final class ClientMod {
     public static Predicate<CustomPacketPayload.Type<?>> serverHasChannel = type -> false;
 
     private static final long MAX_BACKOFF_MS = 120_000;
+    /** How near a parrot has to be to dance, the same as to a jukebox. */
+    private static final double DANCE_DISTANCE = 3.46;
 
     public static Settings settings = Settings.load();
     public static String status = "Add your profile link to start sharing.";
@@ -303,6 +306,22 @@ public final class ClientMod {
         if (wanted && settings.enabled && settings.ready() && !pollInFlight && now >= nextPoll) {
             startPoll(mc);
         }
+        dance(mc);
+    }
+
+    /** Parrots next to a player with music on dance, as by a jukebox. The game stops them again on their next tick. */
+    private static void dance(Minecraft mc) {
+        if (mc.level == null || mc.player == null) return;
+        for (Player player : mc.level.players()) {
+            CardTransition state = TRACKS.get(player.getUUID());
+            if (state == null || !state.current.active() || !showsCard(player, mc)) continue;
+            for (Parrot parrot : mc.level.getEntitiesOfClass(Parrot.class, player.getBoundingBox().inflate(DANCE_DISTANCE))) {
+                // A parrot that is already dancing keeps what it dances to, such as a real jukebox.
+                if (!parrot.isPartyParrot() && parrot.distanceToSqr(player) <= DANCE_DISTANCE * DANCE_DISTANCE) {
+                    parrot.setRecordPlayingNearby(player.blockPosition(), true);
+                }
+            }
+        }
     }
 
     private static boolean testWorldRequested;
@@ -436,10 +455,9 @@ public final class ClientMod {
      * (too far away, culled by Sodium/EntityCulling, or out past vanilla terrain with Voxy).
      */
     private static VisibleCard placeCard(Player player, Minecraft mc, Vec3 camera, float partialTick, long now) {
-        if (player.isInvisible() || player.isSpectator()) return null;
+        if (!showsCard(player, mc)) return null;
         boolean self = player == mc.player;
-        if (self && (!settings.showOwn || mc.options.getCameraType().isFirstPerson())) return null;
-        if (!self && (!settings.showOthers || hiddenByTeam(player, mc.player))) return null;
+        if (self && mc.options.getCameraType().isFirstPerson()) return null;
         int distance = settings.cardDistance;
         if (!self && distance > 0 && player.getPosition(partialTick).distanceToSqr(camera) > (double) distance * distance) return null;
 
@@ -456,6 +474,12 @@ public final class ClientMod {
                 .scale(scale, -scale, scale);
         Vector3f center = pose.transformPosition(new Vector3f(0, -CardPainter.HEIGHT / 2f, 0));
         return new VisibleCard(state, pose, new Vec3(center.x, center.y, center.z), look, player);
+    }
+
+    /** Whether anything may show that this player is listening, so a hidden player is never given away. */
+    private static boolean showsCard(Player player, Minecraft mc) {
+        if (player.isInvisible() || player.isSpectator()) return false;
+        return player == mc.player ? settings.showOwn : settings.showOthers && !hiddenByTeam(player, mc.player);
     }
 
     /** Follows the scoreboard team's name tag visibility rule. */
@@ -518,13 +542,22 @@ public final class ClientMod {
         try {
             for (int i = visibleCards.size() - 1; i >= 0; i--) {
                 VisibleCard card = visibleCards.get(i);
-                if (card != lookedAt) MusicCardRenderer.draw(card.state(), card.pose(), card.look(), now);
+                if (card != lookedAt) draw(card, mc, partialTick, now);
                 walkedPast(card, now); // the looked-at card too, which is drawn after the loop
             }
-            if (lookedAt != null) MusicCardRenderer.draw(lookedAt.state(), lookedAt.pose(), lookedAt.look(), now);
+            if (lookedAt != null) draw(lookedAt, mc, partialTick, now);
         } finally {
             MusicCardRenderer.endWorld();
         }
+    }
+
+    /** Sways the card as it's drawn; unstacking and the sight check have used its still place. */
+    private static void draw(VisibleCard card, Minecraft mc, float partialTick, long now) {
+        CardSway sway = card.state().sway;
+        Vec3 position = card.player().getPosition(partialTick);
+        sway.follow(card.player(), position.x, position.y, position.z, now, settings.cardWeight);
+        sway.apply(card.pose(), ClientCompat.cameraOrientation(mc), 0.004f * card.look().scale(), settings.cardWeight);
+        MusicCardRenderer.draw(card.state(), card.pose(), card.look(), now);
     }
 
     /**

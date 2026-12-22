@@ -805,7 +805,8 @@ def scenario(screen, svc, run, out, checks, save, joined, entry, jar, latest, cl
         screen.click(left + 187 + 6 + 90, 32)  # Display tab
         time.sleep(0.8)
         b = arr(screen.shot())
-        for i, label in enumerate(("Show my card", "Keep popup on screen", "Popup size")):
+        for i, label in enumerate(("Show my card", "Keep popup on screen", "Popup size", "Other players' cards", "Card view distance",
+                                   "Card weight")):
             y = 50 + i * 26
             if text_pixels(b, ((left + 4) * GUI, (y + 6) * GUI, (left + 160) * GUI, (y + 18) * GUI), LABEL) < 15:
                 missing.append("display label " + label)
@@ -817,7 +818,7 @@ def scenario(screen, svc, run, out, checks, save, joined, entry, jar, latest, cl
         screen.wait(lambda a: text_pixels(a, (400, 10, 880, 36), TITLE) > 30, 10, what="the settings screen")
         screen.click(413, 32)  # Display tab
         time.sleep(0.8)
-        screen.click(320, 138)  # Adjust Popup Position
+        screen.click(223, 232)  # Adjust Popup Position
         screen.wait(lambda a: text_pixels(a, (300, 620, 980, 660), TITLE) > 100, 8, what="the position screen")
         screen.drag(150, 40, 200)
         time.sleep(1.2)  # the card glides to the pointer
@@ -830,7 +831,7 @@ def scenario(screen, svc, run, out, checks, save, joined, entry, jar, latest, cl
         top_ok, why = card_shown(a, want, state.get("song_color", MAGENTA))
         screen.click(267, 342)  # Done
         time.sleep(0.8)
-        screen.click(320, 232)  # Done on the Display tab
+        screen.click(416, 232)  # Done on the Display tab
         time.sleep(0.8)
         cfg = json.loads((run / "config" / "listeningtags.json").read_text())
         if abs(cfg.get("popupY", 0) - expect) > 3:

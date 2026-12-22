@@ -3,6 +3,7 @@ package dev.listeningtags;
 import com.google.gson.JsonParser;
 import dev.listeningtags.client.CardPainter;
 import dev.listeningtags.client.CardAssets;
+import dev.listeningtags.client.CardSway;
 import dev.listeningtags.client.Settings;
 import dev.listeningtags.client.CardTransition;
 import dev.listeningtags.client.ClippedText;
@@ -169,6 +170,8 @@ public final class SelfTest {
         legacyImportCheck();
         //#endif
         cardChecks();
+        swayCheck();
+        glideCheck();
         repeatCheck();
         motionCheck();
         System.out.println("All listening, privacy, parser, color and marquee checks passed.");
@@ -731,6 +734,101 @@ public final class SelfTest {
         check(card.positionAt(3_000) == 20_000 && card.drawnPositionAt(3_000) == 103_000, "a skip starts the glide where the bar was");
         check(card.positionAt(3_250) == 20_250 && card.drawnPositionAt(3_250) == 61_750, "halfway the glide is halfway");
         check(card.drawnPositionAt(3_500) == card.positionAt(3_500) && card.positionAt(3_500) == 20_500, "the glide ends on the real position");
+    }
+
+    /** Runs east at {@code speed} for 2 s, then stands for 6 s. Returns the lag and how far the card's top moved, every 100 ms. */
+    private static java.util.List<double[]> run(int weight, int fps, double speed) {
+        CardSway sway = new CardSway();
+        Object body = new Object();
+        var samples = new java.util.ArrayList<double[]>();
+        long last = -1;
+        for (int frame = 0; frame <= 8 * fps; frame++) {
+            long now = 1000 + frame * 1000L / fps;
+            sway.follow(body, speed * Math.min(now - 1000, 2000) / 1000, -60, 0, now, weight);
+            long tenth = (now - 1000) / 100;
+            if (tenth != last && (now - 1000) % 100 == 0) {
+                var pose = new org.joml.Matrix4f();
+                sway.apply(pose, new org.joml.Quaternionf(), 1, weight);
+                samples.add(new double[] {sway.x, sway.y, sway.z, pose.transformPosition(new org.joml.Vector3f(0, -0.5f, 0)).x});
+            }
+            last = tenth;
+        }
+        return samples;
+    }
+
+    private static void swayCheck() {
+        var slow = run(CardSway.NORMAL, 30, 4.3);
+        var fast = run(CardSway.NORMAL, 300, 4.3);
+        check(slow.size() == 81 && fast.size() == 81, "one sample each tenth");
+        for (int i = 0; i < slow.size(); i++) {
+            check(Math.abs(slow.get(i)[0] - fast.get(i)[0]) < 0.03, "same swing at 30 and 300 FPS, sample " + i);
+        }
+        check(slow.get(15)[0] < -0.2, "trails behind while running");
+        check(slow.stream().anyMatch(s -> s[0] > 0.02), "overshoots on stopping");
+        check(slow.get(80)[0] == 0 && slow.get(80)[1] == 0 && slow.get(80)[2] == 0, "settles to exactly nothing");
+        double light = reach(run(CardSway.LIGHT, 60, 1)), normal = reach(run(CardSway.NORMAL, 60, 1)), heavy = reach(run(CardSway.HEAVY, 60, 1));
+        check(light < normal && normal < heavy, "heavier swings further: " + light + " " + normal + " " + heavy);
+        check(reach(run(CardSway.OFF, 60, 4.3)) == 0, "off never moves");
+
+        CardSway sway = new CardSway();
+        Object body = new Object();
+        var random = new java.util.Random(1);
+        double x = 0, y = 0, z = 0;
+        for (long now = 1000; now < 20_000; now += 16) {
+            // Changes direction all the time at 44 blocks per second, just under a teleport.
+            x += random.nextBoolean() ? 0.5 : -0.5;
+            y += random.nextBoolean() ? 0.5 : -0.5;
+            z += random.nextBoolean() ? 0.5 : -0.5;
+            // (0.7 blocks sideways and 0.5 up or down in 16 ms.)
+            sway.follow(body, x, y, z, now, CardSway.HEAVY);
+            check(Math.hypot(sway.x, sway.z) <= CardSway.MAX_SIDE + 1e-9 && sway.y >= -CardSway.MAX_DOWN && sway.y <= CardSway.MAX_UP,
+                    "stays inside the limits");
+        }
+        for (Object[] reset : new Object[][] {{body, 1000.0, 16}, {new Object(), 0.1, 16}, {body, 0.1, 400}}) {
+            sway = new CardSway();
+            sway.follow(body, 0, 0, 0, 1000, CardSway.NORMAL);
+            sway.follow(body, 0.1, 0, 0, 1016, CardSway.NORMAL);
+            check(sway.x != 0, "moved");
+            sway.follow(reset[0], 0.1 + (double) reset[1], 0, 0, 1016 + (int) reset[2], CardSway.NORMAL);
+            check(sway.x == 0 && sway.y == 0 && sway.z == 0, "a teleport, a new body or a long gap puts the card at rest");
+        }
+
+        // Someone else's 9 block teleport arrives as three ticks of 3 blocks.
+        sway = new CardSway();
+        for (int ms = 0; ms <= 150; ms += 10) sway.follow(body, ms * 0.06, 0, 0, 1000 + ms, CardSway.HEAVY);
+        check(sway.x == 0, "a teleport that glides still puts the card at rest");
+
+        // Camera facing -z: running east the top leans west, running away it tips towards the viewer.
+        var camera = new org.joml.Quaternionf();
+        for (double[] move : new double[][] {{0.1, 0}, {0, -0.1}}) {
+            sway = new CardSway();
+            sway.follow(body, 0, 0, 0, 1000, CardSway.NORMAL);
+            sway.follow(body, move[0], 0, move[1], 1016, CardSway.NORMAL);
+            var pose = new org.joml.Matrix4f().scale(0.004f, -0.004f, 0.004f);
+            var still = new org.joml.Matrix4f(pose);
+            sway.apply(pose, camera, 0.004f, CardSway.OFF);
+            check(pose.equals(still), "off draws the still pose");
+            sway.apply(pose, camera, 0.004f, CardSway.NORMAL);
+            var top = pose.transformPosition(new org.joml.Vector3f(0, -CardPainter.HEIGHT, 0));
+            var bottom = pose.transformPosition(new org.joml.Vector3f());
+            check(move[0] > 0 ? top.x < bottom.x && bottom.x < 0 : top.z > bottom.z, "the card trails the right way");
+        }
+
+        var old = new com.google.gson.Gson().fromJson("{\"service\":\"stats.fm\",\"profile\":\"x\"}", Settings.class);
+        check(old.cardWeight == CardSway.NORMAL, "an old config gets the normal weight");
+    }
+
+    private static double reach(java.util.List<double[]> samples) {
+        double most = 0;
+        for (double[] s : samples) most = Math.max(most, Math.abs(s[3]));
+        return most;
+    }
+
+    private static void glideCheck() {
+        var row = new dev.listeningtags.client.StatsScreen.Glide(0);
+        check(row.at(0, 1000) == 0, "a new row just appears");
+        check(row.at(44, 2000) == 0 && row.at(44, 2150) == 22 && row.at(44, 2300) == 44, "glides to its new place in 0.3 s");
+        check(row.at(0, 3000) == 44 && row.at(22, 3150) == 22, "a change on the way starts from where the row is");
     }
 
     private static void repeatCheck() {

@@ -32,6 +32,8 @@ public final class Settings {
     public boolean showOthers = true;
     /** Blocks; 0 draws other players' cards as far as the server sends players. */
     public int cardDistance = 0;
+    /** How much cards above players lean and swing: a {@link CardSway} weight. */
+    public int cardWeight = CardSway.NORMAL;
 
     public Settings() {}
 
@@ -45,6 +47,7 @@ public final class Settings {
         popupSize = other.popupSize;
         showOthers = other.showOthers;
         cardDistance = other.cardDistance;
+        cardWeight = other.cardWeight;
     }
 
     /** Whether there is enough to look up a song: Web Scrobbler needs no profile, the others do. */
@@ -59,6 +62,7 @@ public final class Settings {
                 loaded.popupY = Math.clamp(loaded.popupY, 0, 100);
                 loaded.popupSize = Math.clamp(loaded.popupSize, 0, CardPainter.POPUP_SIZES.length - 1);
                 loaded.cardDistance = Math.clamp(loaded.cardDistance, 0, 1024);
+                loaded.cardWeight = Math.clamp(loaded.cardWeight, CardSway.OFF, CardSway.HEAVY);
                 return loaded;
             }
         } catch (Exception ignored) {

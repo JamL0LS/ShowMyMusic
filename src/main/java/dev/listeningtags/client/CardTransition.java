@@ -12,6 +12,7 @@ public final class CardTransition {
     private long fadeStarted = -1;
     private float height = -1;
     private long heightUpdated;
+    final CardSway sway = new CardSway();
     private float lift;
     private long liftUpdated;
     /** The server's count of plays in a row, and which song it is for. */

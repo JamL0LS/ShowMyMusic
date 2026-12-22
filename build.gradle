@@ -134,6 +134,7 @@ subprojects { p ->
     Map<String, String> swaps = [:]
     if (compareVersions(mc, '1.21.9') >= 0) swaps['net.minecraft.client.resources.PlayerSkin'] = 'net.minecraft.world.entity.player.PlayerSkin'
     if (compareVersions(mc, '1.21.11') >= 0) {
+        swaps['net.minecraft.world.entity.animal.Parrot'] = 'net.minecraft.world.entity.animal.parrot.Parrot'
         swaps['ResourceLocation'] = 'Identifier'
         swaps['net.minecraft.client.renderer.RenderType'] = 'net.minecraft.client.renderer.rendertype.RenderType'
         swaps['net.minecraft.Util'] = 'net.minecraft.util.Util'

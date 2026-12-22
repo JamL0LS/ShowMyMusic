@@ -27,6 +27,7 @@ public final class ConfigScreen extends ModScreen {
     private static final int ROW = 24, GOOD = 0xFF92DBAF, WARN = 0xFFE7C57E, BAD = 0xFFFFAAAA;
     private static final String[] SIZE_NAMES = {"Small", "Normal", "Large"};
     private static final int[] DISTANCES = {16, 32, 64, 128, 0};
+    private static final String[] WEIGHT_NAMES = {"Off", "Light", "Normal", "Heavy"};
 
     private record Row(String label, int y) {}
 
@@ -77,7 +78,7 @@ public final class ConfigScreen extends ModScreen {
     }
 
     private void initAccount(int half) {
-        addRenderableWidget(ClientCompat.cycle(Component::literal, service).withValues(STATS_FM, LAST_FM, LISTENBRAINZ, WEB_SCROBBLER)
+        addRenderableWidget(ClientCompat.cycle(Component::literal, service, STATS_FM, LAST_FM, LISTENBRAINZ, WEB_SCROBBLER)
                 .displayOnlyValue().create(controlX, row("Music service"), controlWidth, 20, Component.literal("Music service"),
                         (button, value) -> {
                             service = value;
@@ -121,27 +122,31 @@ public final class ConfigScreen extends ModScreen {
                 .withTooltip(value -> Tooltip.create(Component.literal("When off, the popup slides away 10 seconds after a song starts.")))
                 .create(controlX, row("Keep popup on screen"), controlWidth, 20, Component.literal("Keep popup on screen"),
                         (button, value) -> apply(next -> next.alwaysShowPopup = value)));
-        addRenderableWidget(ClientCompat.<Integer>cycle(size -> Component.literal(SIZE_NAMES[size]), settings.popupSize).withValues(0, 1, 2)
+        addRenderableWidget(ClientCompat.<Integer>cycle(size -> Component.literal(SIZE_NAMES[size]), settings.popupSize, 0, 1, 2)
                 .displayOnlyValue()
                 .create(controlX, row("Popup size"), controlWidth, 20, Component.literal("Popup size"),
                         (button, value) -> apply(next -> next.popupSize = value)));
-        button("Adjust Popup Position", b -> minecraft.setScreen(new PopupPositionScreen(this)), left, nextRow, right - left);
-        nextRow += ROW + 2;
-
         addRenderableWidget(CycleButton.onOffBuilder(settings.showOthers).displayOnlyValue()
                 .withTooltip(value -> Tooltip.create(Component.literal("The cards floating above other players.")))
                 .create(controlX, row("Other players' cards"), controlWidth, 20, Component.literal("Other players' cards"),
                         (button, value) -> apply(next -> next.showOthers = value)));
         int distance = 0;
         for (int i = 0; i < DISTANCES.length; i++) if (DISTANCES[i] == settings.cardDistance) distance = i;
-        addRenderableWidget(ClientCompat.<Integer>cycle(i -> Component.literal(DISTANCES[i] == 0 ? "No limit" : DISTANCES[i] + " blocks"), distance)
-                .withValues(0, 1, 2, 3, 4).displayOnlyValue()
+        addRenderableWidget(ClientCompat.<Integer>cycle(i -> Component.literal(DISTANCES[i] == 0 ? "No limit" : DISTANCES[i] + " blocks"), distance, 0, 1, 2, 3, 4)
+                .displayOnlyValue()
                 .withTooltip(value -> Tooltip.create(Component.literal("How far away other players' cards are shown.")))
                 .create(controlX, row("Card view distance"), controlWidth, 20, Component.literal("Card view distance"),
                         (button, value) -> apply(next -> next.cardDistance = DISTANCES[value])));
 
+        addRenderableWidget(ClientCompat.<Integer>cycle(weight -> Component.literal(WEIGHT_NAMES[weight]), settings.cardWeight, 0, 1, 2, 3)
+                .displayOnlyValue()
+                .withTooltip(value -> Tooltip.create(Component.literal("How much cards lean and swing when players move.")))
+                .create(controlX, row("Card weight"), controlWidth, 20, Component.literal("Card weight"),
+                        (button, value) -> apply(next -> next.cardWeight = value)));
+
         textTop = nextRow + 2;
-        button("Done", b -> onClose(), left + (right - left - half) / 2, textTop + 14, half);
+        button("Adjust Popup Position", b -> minecraft.setScreen(new PopupPositionScreen(this)), left, textTop + 14, half);
+        button("Done", b -> onClose(), left + half + 6, textTop + 14, half);
     }
 
     private void apply(Consumer<Settings> change) {
