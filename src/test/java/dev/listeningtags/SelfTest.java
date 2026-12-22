@@ -170,6 +170,7 @@ public final class SelfTest {
         //#endif
         cardChecks();
         repeatCheck();
+        motionCheck();
         System.out.println("All listening, privacy, parser, color and marquee checks passed.");
     }
     private static void listenBrainzCheck() {
@@ -658,14 +659,78 @@ public final class SelfTest {
 
         CardTransition card = new CardTransition();
         card.update(song, 0);
-        card.repeat(PlayerStats.hash("Magenta Anthem\0Test Band"), 1);
+        card.repeat(PlayerStats.hash("Magenta Anthem\0Test Band"), 1, 0);
         check(card.plays() == 0, "one play is not a repeat");
-        card.repeat(PlayerStats.hash("Magenta Anthem\0Test Band"), 7);
+        card.repeat(PlayerStats.hash("Magenta Anthem\0Test Band"), 7, 0);
         check(card.plays() == 7, "repeat count shows for its song");
         card.update(song("Second Wind", "Test Band", 0), 1);
         check(card.plays() == 0, "a new song drops the count");
-        card.repeat(PlayerStats.hash("Magenta Anthem\0Test Band"), 7);
+        card.repeat(PlayerStats.hash("Magenta Anthem\0Test Band"), 7, 0);
         check(card.plays() == 0, "a count for another song is ignored");
+    }
+
+    private static void motionCheck() {
+        check(CardPainter.turn(0) == 1 && CardPainter.turn(0.5f) == 0 && CardPainter.turn(1) == 1
+                && CardPainter.turn(0.25f) == 0.5f && CardPainter.turn(0.75f) == 0.5f, "a flip is full, a line halfway, full again");
+
+        check(CardPainter.discStep(0) == 0 && CardPainter.discStep(150) == 1 && CardPainter.discStep(1799) == 11
+                && CardPainter.discStep(1800) == 0, "a disc turns once in 1.8 s");
+        for (int i = 0; i < 100; i++) {
+            String title = "Song " + i;
+            int[] colors = CardPainter.dominantPair(CardPainter.disc(title, "Artist"));
+            BufferedImage last = CardPainter.disc(title, "Artist");
+            check(samePixels(last, CardPainter.disc(title, "Artist", CardPainter.DISC_STEPS)), "a full turn ends where it began, " + title);
+            for (int step = 1; step <= CardPainter.DISC_STEPS; step++) {
+                BufferedImage next = CardPainter.disc(title, "Artist", step);
+                check(!samePixels(last, next), "every step of the turn looks different, " + title + " step " + step);
+                int[] turned = CardPainter.dominantPair(next);
+                check(Math.min(turned[0], turned[1]) == Math.min(colors[0], colors[1])
+                        && Math.max(turned[0], turned[1]) == Math.max(colors[0], colors[1]), "a turning disc keeps its two colors, " + title);
+                last = next;
+            }
+        }
+
+        Track song = song("Magenta Anthem", "Test Band", 0), next = song("Second Wind", "Test Band", 0);
+        CardTransition card = new CardTransition();
+        card.update(song, 10_000);
+        card.matched(2, 10_000, true);
+        check(card.borderDrawn(10_000) == 0 && card.borderDrawn(10_200) == 0.5f && card.borderDrawn(10_400) == 1, "the border draws itself");
+        check(card.hop(10_000) == 0 && card.hop(10_175) == 1 && card.hop(10_350) == 0, "one hop");
+        for (long now = 10_400; now <= 11_000; now += 100) card.matched(0, now, true);
+        card.matched(2, 12_000, true);
+        check(card.borderDrawn(12_000) == 0 && card.hop(12_175) == 0, "back in sight: the border draws again, no second hop");
+        card.update(next, 13_000);
+        card.matched(1, 13_000, true);
+        check(card.hop(13_175) == 0, "no hop for a shared artist only");
+        card.matched(2, 14_000, true);
+        check(card.hop(14_175) == 1, "the next shared song hops again");
+        CardTransition still = new CardTransition();
+        still.update(song, 0);
+        still.matched(2, 10_000, false);
+        check(still.hop(10_175) == 0 && still.borderDrawn(10_000) == 1, "without motion there is no hop and no drawing");
+
+        card = new CardTransition();
+        card.update(song, 1_000);
+        card.amount(1_100, true);
+        check(card.readyForFade(1_100) && !card.readyForFade(1_101), "only a cover that was there when the flip began is solid");
+
+        card = new CardTransition();
+        card.update(song, 1_000);
+        card.repeat(PlayerStats.hash("Magenta Anthem\0Test Band"), 2, 2_000);
+        check(card.rolledFrom() == 0 && card.roll(2_000) == 0 && card.roll(2_200) == 0.5f && card.roll(2_400) == 1, "a new count rolls in");
+        card.repeat(PlayerStats.hash("Magenta Anthem\0Test Band"), 2, 3_000);
+        check(card.roll(3_000) == 1, "the same count again doesn't roll");
+        card.repeat(PlayerStats.hash("Magenta Anthem\0Test Band"), 3, 4_000);
+        check(card.rolledFrom() == 2 && card.roll(4_000) == 0, "the old count rolls out");
+
+        card = new CardTransition();
+        card.update(new Track("Long", "A", "", "stats.fm", 100_000, 200_000), 1_000);
+        card.update(new Track("Long", "A", "", "stats.fm", 102_000, 200_000), 2_000);
+        check(card.drawnPositionAt(2_000) == card.positionAt(2_000), "a small correction of the clock doesn't glide");
+        card.update(new Track("Long", "A", "", "stats.fm", 20_000, 200_000), 3_000);
+        check(card.positionAt(3_000) == 20_000 && card.drawnPositionAt(3_000) == 103_000, "a skip starts the glide where the bar was");
+        check(card.positionAt(3_250) == 20_250 && card.drawnPositionAt(3_250) == 61_750, "halfway the glide is halfway");
+        check(card.drawnPositionAt(3_500) == card.positionAt(3_500) && card.positionAt(3_500) == 20_500, "the glide ends on the real position");
     }
 
     private static void repeatCheck() {

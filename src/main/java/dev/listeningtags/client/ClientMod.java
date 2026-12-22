@@ -142,7 +142,7 @@ public final class ClientMod {
     /** How often someone has played their song in a row. Comes after that song, for our own card too. */
     private static void onRepeatPacket(RepeatPacket packet) {
         CardTransition state = TRACKS.get(packet.player());
-        if (state != null) state.repeat(packet.song(), packet.plays());
+        if (state != null) state.repeat(packet.song(), packet.plays(), System.currentTimeMillis());
     }
 
     // /showmymusic and /showallmusic. Opening a screen straight from a command gets overridden when chat closes,
@@ -155,6 +155,11 @@ public final class ClientMod {
     public static int requestStats() {
         openStatsRequested = true;
         return 1;
+    }
+
+    /** Decorative motion follows the game's View Bobbing setting. */
+    static boolean moves() {
+        return Minecraft.getInstance().options.bobView().get();
     }
 
     public static void onJoin() {
@@ -229,12 +234,12 @@ public final class ClientMod {
         return state != null && state.current.active() ? state : null;
     }
 
-    /** The song to show next to a name in the player list, or null. */
-    static Track listSong(UUID player) {
+    /** The card whose song to show next to a name in the player list, or null. */
+    static CardTransition listCard(UUID player) {
         var self = Minecraft.getInstance().player;
         boolean own = self != null && self.getUUID().equals(player);
         CardTransition state = TRACKS.get(player);
-        return state != null && state.current.active() && (own ? settings.showOwn : settings.showOthers) ? state.current : null;
+        return state != null && state.current.active() && (own ? settings.showOwn : settings.showOthers) ? state : null;
     }
 
     /** A card is being drawn: if it's another player's, remember the song for the "Walked past" tab. */
@@ -579,7 +584,7 @@ public final class ClientMod {
                 levels.merge(states.get(j), level, Math::max);
             }
         }
-        TRACKS.values().forEach(state -> state.matched(levels.getOrDefault(state, 0), now));
+        TRACKS.values().forEach(state -> state.matched(levels.getOrDefault(state, 0), now, moves()));
         if (own != null) announce(own.current, states, players, mc, now);
     }
 

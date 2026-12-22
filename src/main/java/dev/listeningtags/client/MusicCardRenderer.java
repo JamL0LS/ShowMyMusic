@@ -38,6 +38,8 @@ public final class MusicCardRenderer {
     private static final float TEXT_LEFT = 136, TEXT_WIDTH = 322;
     /** Size of one "pixel" in the stepped corners. */
     private static final float BEVEL = 6;
+    /** How far the play count travels as it rolls over. */
+    private static final float ROLL_RISE = 18;
     /** Thickness of the border for a shared song, and for a shared artist. */
     private static final float SONG_BORDER = 10, ARTIST_BORDER = 5;
 
@@ -45,7 +47,8 @@ public final class MusicCardRenderer {
     public static void draw(CardTransition state, Matrix4f pose, CardPainter.Look look, long now) {
         // Overhead cards are centered horizontally and sit just above the name tag.
         float t = state.amount(now, CardAssets.get(state.current.artwork()).ready());
-        Matrix4f matrix = new Matrix4f(pose).translate(-look.width() / 2f, -HEIGHT + state.entranceOffset(t), 0);
+        float hop = ClientMod.moves() ? state.hop(now) * HEIGHT / 4f : 0;
+        Matrix4f matrix = new Matrix4f(pose).translate(-look.width() / 2f, -HEIGHT + state.entranceOffset(t) - hop, 0);
         //#if MC >= 26.2
         drawTransition(state, new SubmitCanvas(matrix), look, now, true);
         //#else
@@ -113,9 +116,9 @@ public final class MusicCardRenderer {
         // Change time 0 means a new picture always fades in here.
         int[] colors = art.background(CardAssets.disc(state.current.title(), state.current.artist()), now, 0);
         try {
-            panel(canvas, colors, colors, 1, 1, false, WIDTH);
-            content(state.current, art, state.positionAt(now), state.plays(), CardPainter.NEAR, canvas, now, 1, 1);
-            border(state, canvas, WIDTH, 1, false);
+            panel(canvas, colors, colors, 1, 1, false, WIDTH, 1);
+            current(state, art, CardPainter.NEAR, canvas, now, 1, 1, false, 1);
+            border(state, canvas, WIDTH, 1, false, now);
         } finally {
             canvas.finish();
         }
@@ -141,16 +144,32 @@ public final class MusicCardRenderer {
             int[] shown = current.background(CardAssets.disc(state.current.title(), state.current.artist()), now, state.changedAt);
             int[] oldColors = fadingOut ? previous.colors() : shown;
             int[] newColors = fadingIn ? shown : oldColors;
-            panel(canvas, oldColors, newColors, t, opacity, overhead, look.width());
+            // From one song to the next the cover turns over, so only one of the two shows at a time.
+            boolean flip = fadingOut && fadingIn && ClientMod.moves();
+            float turn = flip ? CardPainter.turn(t) : 1;
+            panel(canvas, oldColors, newColors, t, opacity, overhead, look.width(), turn);
             if (fadingOut) {
-                float coverAlpha = fadingIn ? 1 : 1 - t;
-                content(state.previous, previous, state.previousPositionAt(now), state.previousPlays, look, canvas, now, 1 - t, coverAlpha);
+                float coverAlpha = flip ? t < 0.5f ? 1 : 0 : fadingIn ? 1 : 1 - t;
+                content(state.previous, previous, state.previousPositionAt(now), state.previousPlays, 0, 1, look, canvas, now,
+                        1 - t, coverAlpha, false, turn);
             }
-            if (fadingIn) content(state.current, current, state.positionAt(now), state.plays(), look, canvas, now, t, t);
-            border(state, canvas, look.width(), opacity, overhead);
+            if (fadingIn) {
+                // The new side of a flip is solid. A cover that only turns up after the flip began still fades in.
+                boolean solid = flip && state.readyForFade(current.readyAt);
+                current(state, current, look, canvas, now, t, flip ? t < 0.5f ? 0 : 1 : t, solid, turn);
+            }
+            border(state, canvas, look.width(), opacity, overhead, now);
         } finally {
             canvas.finish();
         }
+    }
+
+    /** The current song's content, with the count rolling over and the progress bar gliding if motion is on. */
+    private static void current(CardTransition state, CardAssets.Art art, CardPainter.Look look, CardCanvas canvas, long now,
+                                float alpha, float coverAlpha, boolean solid, float turn) {
+        boolean moves = ClientMod.moves();
+        content(state.current, art, moves ? state.drawnPositionAt(now) : state.positionAt(now), state.plays(), state.rolledFrom(),
+                moves ? state.roll(now) : 1, look, canvas, now, alpha, coverAlpha, solid, turn);
     }
 
     /**
@@ -159,7 +178,7 @@ public final class MusicCardRenderer {
      * so only overhead cards step their left corners.
      */
     private static void panel(CardCanvas canvas, int[] oldColors, int[] newColors, float progress, float opacity, boolean bevelLeft,
-                              float width) {
+                              float width, float turn) {
         List<Float> columns = columns(width);
         for (int i = 0; i + 1 < columns.size(); i++) {
             float x0 = columns.get(i), x1 = columns.get(i + 1);
@@ -172,10 +191,16 @@ public final class MusicCardRenderer {
         // Draw the background now: before 1.21.5 the buffer sorts quads by distance from the camera, which can put
         // background strips over the frame and the placeholder note.
         canvas.flush();
-        fill(canvas, 12, 12, 120, 14, 0, WHITE, frameAlpha);   // top
-        fill(canvas, 12, 118, 120, 120, 0, WHITE, frameAlpha); // bottom
-        fill(canvas, 12, 14, 14, 118, 0, WHITE, frameAlpha);   // left
-        fill(canvas, 118, 14, 120, 118, 0, WHITE, frameAlpha); // right
+        float left = turned(12, turn), right = turned(120, turn); // the frame turns with the cover, like a sleeve
+        fill(canvas, left, 12, right, 14, 0, WHITE, frameAlpha);          // top
+        fill(canvas, left, 118, right, 120, 0, WHITE, frameAlpha);        // bottom
+        fill(canvas, left, 14, left + 2, 118, 0, WHITE, frameAlpha);      // left
+        fill(canvas, right - 2, 14, right, 118, 0, WHITE, frameAlpha);    // right
+    }
+
+    /** Where a point of the cover square is while the cover is only {@code turn} of its width, around its middle. */
+    private static float turned(float x, float turn) {
+        return 66 + (x - 66) * turn;
     }
 
     /** Column edges for the background: 20-unit strips for the color sweep, split finer at the corner steps. */
@@ -196,24 +221,38 @@ public final class MusicCardRenderer {
         return 0;
     }
 
-    /** A line just inside the card's stepped outline, for people listening to the same song or artist. */
-    private static void border(CardTransition state, CardCanvas canvas, float width, float opacity, boolean bevelLeft) {
+    /**
+     * A line just inside the card's stepped outline, for people listening to the same song or artist. While it draws
+     * itself it grows from the middle of the left side, runs along the top and bottom and closes on the right.
+     */
+    private static void border(CardTransition state, CardCanvas canvas, float width, float opacity, boolean bevelLeft, long now) {
         float alpha = opacity * state.matchShown;
         if (alpha < INVISIBLE) return;
         float thick = state.matchLevel == 2 ? SONG_BORDER : ARTIST_BORDER;
+        float middleY = HEIGHT / 2f;
+        // Distance covered: half the left side, then along to the right side, then half of that.
+        float drawn = state.borderDrawn(now) * (width - thick + HEIGHT);
+        float along = drawn - middleY, closing = along - (width - thick);
         float[] edges = {0, thick, BEVEL, BEVEL + thick, 2 * BEVEL, 2 * BEVEL + thick, width - 2 * BEVEL - thick,
                 width - 2 * BEVEL, width - BEVEL - thick, width - BEVEL, width - thick, width};
         java.util.Arrays.sort(edges);
         for (int i = 0; i + 1 < edges.length; i++) {
             float x0 = edges[i], x1 = edges[i + 1], middle = (x0 + x1) / 2;
             float outer = cornerInset(middle, width, bevelLeft);
-            if (middle < thick || middle > width - thick) {
-                fill(canvas, x0, outer, x1, HEIGHT - outer, 0, state.matchColor, alpha);
-                continue;
+            if (middle < thick) {
+                fill(canvas, x0, Math.max(outer, middleY - drawn), x1, Math.min(HEIGHT - outer, middleY + drawn), 0, state.matchColor, alpha);
+            } else if (middle > width - thick) {
+                if (closing >= middleY - outer) {
+                    fill(canvas, x0, outer, x1, HEIGHT - outer, 0, state.matchColor, alpha);
+                } else if (closing > 0) {
+                    fill(canvas, x0, outer, x1, outer + closing, 0, state.matchColor, alpha);
+                    fill(canvas, x0, HEIGHT - outer - closing, x1, HEIGHT - outer, 0, state.matchColor, alpha);
+                }
+            } else {
+                float inner = thick + Math.max(cornerInset(middle - thick, width, bevelLeft), cornerInset(middle + thick, width, bevelLeft));
+                fill(canvas, x0, outer, Math.min(x1, along), inner, 0, state.matchColor, alpha);
+                fill(canvas, x0, HEIGHT - inner, Math.min(x1, along), HEIGHT - outer, 0, state.matchColor, alpha);
             }
-            float inner = thick + Math.max(cornerInset(middle - thick, width, bevelLeft), cornerInset(middle + thick, width, bevelLeft));
-            fill(canvas, x0, outer, x1, inner, 0, state.matchColor, alpha);
-            fill(canvas, x0, HEIGHT - inner, x1, HEIGHT - outer, 0, state.matchColor, alpha);
         }
     }
 
@@ -221,20 +260,25 @@ public final class MusicCardRenderer {
         return CardPainter.ease((now - art.readyAt) / (double) CardPainter.FADE_MS);
     }
 
-    private static void content(Track track, CardAssets.Art art, long progress, int plays, CardPainter.Look look, CardCanvas canvas,
-                                long now, float alpha, float coverAlpha) {
+    private static void content(Track track, CardAssets.Art art, long progress, int plays, int rolledFrom, float roll,
+                                CardPainter.Look look, CardCanvas canvas, long now, float alpha, float coverAlpha, boolean solid,
+                                float turn) {
         if (alpha < INVISIBLE && coverAlpha < INVISIBLE) return;
 
         if (art.texture != null) {
-            float reveal = artworkReveal(art, now);
+            float reveal = solid ? 1 : artworkReveal(art, now);
             CardAssets.Art disc = CardAssets.disc(track.title(), track.artist());
-            if (disc != null && disc != art && reveal < 1) canvas.quad(disc.texture, 14, 14, 118, 118, 0, WHITE, WHITE, coverAlpha);
-            canvas.quad(art.texture, 14, 14, 118, 118, 0, WHITE, WHITE, coverAlpha * reveal);
+            boolean moves = ClientMod.moves();
+            float left = turned(14, turn), right = turned(118, turn);
+            if (disc != null && disc != art && reveal < 1) {
+                canvas.quad(moves ? disc.turning(now) : disc.texture, left, 14, right, 118, 0, WHITE, WHITE, coverAlpha);
+            }
+            canvas.quad(moves ? art.turning(now) : art.texture, left, 14, right, 118, 0, WHITE, WHITE, coverAlpha * reveal);
         } else {
             // Music-note placeholder: stem, flag and note head.
-            fill(canvas, 61, 44, 67, 82, 0, WHITE, coverAlpha);
-            fill(canvas, 61, 44, 82, 50, 0, WHITE, coverAlpha);
-            fill(canvas, 49, 76, 67, 88, 0, WHITE, coverAlpha);
+            fill(canvas, turned(61, turn), 44, turned(67, turn), 82, 0, WHITE, coverAlpha);
+            fill(canvas, turned(61, turn), 44, turned(82, turn), 50, 0, WHITE, coverAlpha);
+            fill(canvas, turned(49, turn), 76, turned(67, turn), 88, 0, WHITE, coverAlpha);
         }
 
         // Last.fm doesn't report playback position, so there's no progress bar.
@@ -252,7 +296,7 @@ public final class MusicCardRenderer {
             String count = "\u00d7" + plays;
             float countWidth = font.width(count) * 2.2f;
             artistWidth -= countWidth + 12;
-            text(count, TEXT_LEFT + TEXT_WIDTH - countWidth, titleY + 34, 2.2f, countWidth, right, textAlpha, 0, canvas);
+            count(plays, rolledFrom, roll, titleY + 34, right, textAlpha, canvas);
         }
         text(track.title(), TEXT_LEFT, titleY, 3.2f, TEXT_WIDTH, right, textAlpha, seconds, canvas);
         text(track.artist(), TEXT_LEFT, titleY + 34, 2.2f, artistWidth, right, textAlpha, seconds, canvas);
@@ -268,6 +312,26 @@ public final class MusicCardRenderer {
         text(total, totalLeft, 102, 1.25f, 100, right, barAlpha, 0, canvas);
         fill(canvas, barLeft, 105, barRight, 111, 0.03f, WHITE, barAlpha * 0.25f);
         fill(canvas, barLeft, 105, barLeft + (barRight - barLeft) * played, 111, 0.04f, WHITE, barAlpha);
+    }
+
+    /**
+     * The "\u00d7 3" at the end of the artist line. While it rolls, the old number leaves upwards and fades, the new one
+     * comes up from below, then swells once.
+     */
+    private static void count(int plays, int rolledFrom, float roll, float y, float right, float alpha, CardCanvas canvas) {
+        float slide = CardPainter.ease(roll / 0.6);
+        float pop = roll > 0.6f ? 1 + 0.35f * (float) Math.sin(Math.PI * (roll - 0.6f) / 0.4f) : 1;
+        if (rolledFrom > 0 && slide < 1) number(rolledFrom, 1, y - ROLL_RISE * slide, right, alpha * (1 - slide), canvas);
+        number(plays, pop, y + ROLL_RISE * (1 - slide), right, alpha * slide, canvas);
+    }
+
+    /** A count ending where the text does, {@code swell} times its usual size around its middle. */
+    private static void number(int plays, float swell, float y, float right, float alpha, CardCanvas canvas) {
+        String count = "\u00d7" + plays;
+        float width = Minecraft.getInstance().font.width(count) * 2.2f, grown = (swell - 1) / 2;
+        float x = TEXT_LEFT + TEXT_WIDTH - width - width * grown;
+        // The swell reaches a few units past the text's usual edge.
+        text(count, x, y - 18 * grown, 2.2f * swell, width * swell + 1, right + 12, alpha, 0, canvas);
     }
 
     /**

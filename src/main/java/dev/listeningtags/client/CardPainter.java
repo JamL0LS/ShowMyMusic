@@ -103,13 +103,27 @@ public final class CardPainter {
     }
 
     /** Disc art is drawn on a grid this many "pixels" wide. */
-    private static final int DISC = 26;
+    static final int DISC = 26;
+    /** A disc turns at 33\u2153 rpm, in this many steps per turn. */
+    public static final int DISC_STEPS = 12;
+    private static final long DISC_TURN_MS = 1800;
+
+    /** Which step of its turn every disc is in. */
+    public static int discStep(long now) {
+        return (int) (now % DISC_TURN_MS * DISC_STEPS / DISC_TURN_MS);
+    }
 
     /**
      * The picture for a song without a cover: a pixel-art music disc. Everything that varies comes from the song's hash,
      * so every player sees the same disc.
      */
     public static BufferedImage disc(String title, String artist) {
+        return disc(title, artist, 0);
+    }
+
+    /** The disc with its label turned {@code step} steps clockwise. The reflection on the record stays where it is. */
+    public static BufferedImage disc(String title, String artist, int step) {
+        double turn = step % DISC_STEPS * 2 * Math.PI / DISC_STEPS, cos = Math.cos(turn), sin = Math.sin(turn);
         Random random = new Random(PlayerStats.hash(title + '\0' + artist));
         float hue = random.nextFloat();
         float other = hue + 0.3f + random.nextFloat() * 0.4f; // at least 108 degrees away
@@ -139,7 +153,7 @@ public final class CardPainter {
                             : glint > 0.88 ? groove ? 0xff55555f : 0xff2e2e36
                             : groove ? 0xff2e2e36 : 0xff17171c;
                 } else if (radius > 1.5) {
-                    color = labelSecond(pattern, dx, dy, radius) ? second : first;
+                    color = labelSecond(pattern, dx * cos + dy * sin, dy * cos - dx * sin, radius) ? second : first;
                 } else {
                     color = tint; // the center hole
                 }
@@ -150,14 +164,14 @@ public final class CardPainter {
     }
 
     /** Which of the label's two colors a pixel gets. Each pattern gives both enough room to become card colors. */
-    private static boolean labelSecond(int pattern, int dx, int dy, double radius) {
+    private static boolean labelSecond(int pattern, double dx, double dy, double radius) {
         return switch (pattern) {
             case 0 -> dy > 0;                                               // halves
             case 1 -> dx + dy > 0;                                          // diagonal halves
-            case 2 -> radius > 4.6;                                         // outer ring
+            case 2 -> radius > 4.6 || Math.hypot(dx, dy + 6) < 2.5;        // outer ring, and a dot to see it turn
             case 3 -> dx * dy > 0;                                          // quarters
-            case 4 -> Math.floorMod(dy + 1, 8) >= 4;                        // stripes
-            case 5 -> (Math.floorDiv(dx + 1, 6) + Math.floorDiv(dy + 1, 6)) % 2 != 0; // checks
+            case 4 -> dy + 1 - 8 * Math.floor((dy + 1) / 8) >= 4;           // stripes
+            case 5 -> (Math.floor((dx + 1) / 6) + Math.floor((dy + 1) / 6)) % 2 != 0; // checks
             case 6 -> Math.abs(dx) <= 3 || Math.abs(dy) <= 3;               // cross
             default -> Math.floorMod((int) Math.floor((Math.atan2(dy, dx) + radius * 0.45) * 3 / Math.PI), 2) == 1; // swirl
         };
@@ -183,6 +197,14 @@ public final class CardPainter {
     public static float ease(double value) {
         float t = (float) Math.clamp(value, 0, 1);
         return t * t * (3 - 2 * t);
+    }
+
+    /**
+     * How wide a cover is while it turns over to the next one, as the fade goes from 0 to 1: full, a line halfway, full
+     * again. The new cover is the one showing from 0.5.
+     */
+    public static float turn(float amount) {
+        return Math.abs(1 - 2 * amount);
     }
 
     /** How an overhead card looks from some distance: opacity of the progress bar and the text, its width and size. */

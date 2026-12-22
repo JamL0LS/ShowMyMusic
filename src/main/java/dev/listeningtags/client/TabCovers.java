@@ -1,6 +1,5 @@
 package dev.listeningtags.client;
 
-import dev.listeningtags.Track;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.UUID;
@@ -18,10 +17,12 @@ public final class TabCovers {
      * first frame the list is open), and no cover without a gap.
      */
     private static boolean canDraw;
+    /** When the list was last drawn, and since when it has been open. */
+    private static long drawnAt, openedAt;
 
     public static Component name(PlayerInfo info, Component name) {
         UUID id = id(info);
-        if (!canDraw || ClientMod.listSong(id) == null) {
+        if (!canDraw || ClientMod.listCard(id) == null) {
             GAPS.remove(id);
             return name;
         }
@@ -32,11 +33,21 @@ public final class TabCovers {
     /** {@code x} is the row's left edge, before the face. */
     public static void draw(GuiGraphics graphics, int x, int y, PlayerInfo info) {
         canDraw = true;
+        long now = System.currentTimeMillis();
+        if (now - drawnAt > 250) openedAt = now;
+        drawnAt = now;
         UUID id = id(info);
-        Track track = ClientMod.listSong(id);
-        if (track == null || !GAPS.contains(id)) return;
-        CardAssets.Art art = CardAssets.shown(track);
-        if (art.texture == null) return; // still loading
+        CardTransition card = ClientMod.listCard(id);
+        if (card == null || !GAPS.contains(id)) return;
+        CardAssets.Art art = CardAssets.shown(card.current);
+        int width = 8;
+        // The cover turns over when the song changes under the reader's eyes, like on the card.
+        if (ClientMod.moves() && card.previous.active() && card.changedAt > openedAt) {
+            float t = card.amount(now, CardAssets.get(card.current.artwork()).ready());
+            if (t < 0.5f) art = CardAssets.shown(card.previous);
+            width = 2 * Math.round(4 * CardPainter.turn(t));
+        }
+        if (art.texture == null || width == 0) return; // still loading, or edge on
 
         // Vanilla's rule for showing faces, which push the name 9 pixels to the right.
         Minecraft mc = Minecraft.getInstance();
@@ -45,7 +56,7 @@ public final class TabCovers {
         //#else
         boolean faces = mc.isLocalServer() || mc.getConnection().getConnection().isEncrypted();
         //#endif
-        ClientCompat.blitArt(graphics, art.texture, x + (faces ? 10 : 1), y, 8);
+        ClientCompat.blitArt(graphics, art.texture, x + (faces ? 10 : 1) + (8 - width) / 2, y, width, 8);
     }
 
     private static UUID id(PlayerInfo info) {

@@ -22,9 +22,19 @@ public final class CardTransition {
     float matchShown;
     int matchLevel, matchColor;
     private long matchUpdated;
+    /** When the border started drawing itself, and the hop for a shared song: when, and for which song. */
+    private long matchSince, hopSince;
+    private Track hoppedFor = Track.EMPTY;
+    /** The count the current one rolled over from, and when. */
+    private int rolledFrom;
+    private long rolledAt;
+    /** After a skip the drawn position starts this far from the real one and closes the gap. */
+    private long glide, glideSince;
+    private static final long BORDER_MS = 400, HOP_MS = 350, ROLL_MS = 400, GLIDE_MS = 500, SKIP_MS = 1500;
 
     public void update(Track track, long now) {
         boolean songChanged = !sameSong(current, track);
+        long before = positionAt(now), drawnBefore = drawnPositionAt(now);
         // Last.fm sometimes leaves the cover out of one answer or links another size. Keep the cover the card already
         // shows for the same song, so it doesn't drop to the placeholder and back.
         if (!songChanged && !current.artwork().isBlank() && !track.artwork().equals(current.artwork())) {
@@ -52,11 +62,35 @@ public final class CardTransition {
 
         current = track;
         received = now;
+
+        long after = positionAt(now);
+        if (songChanged) {
+            glideSince = 0;
+            rolledAt = 0;
+        } else if (before >= 0 && after >= 0 && Math.abs(after - before) > SKIP_MS) {
+            glide = drawnBefore - after;
+            glideSince = now;
+        }
     }
 
-    public void repeat(long song, int plays) {
+    public void repeat(long song, int plays, long now) {
+        int before = plays();
         repeatSong = song;
         repeatPlays = plays;
+        if (plays() > 0 && plays() != before) {
+            rolledFrom = before;
+            rolledAt = now;
+        }
+    }
+
+    /** The number the count is rolling away from, 0 if it just appeared. */
+    public int rolledFrom() {
+        return rolledFrom;
+    }
+
+    /** How far the count has rolled over to its new number, 0..1. */
+    public float roll(long now) {
+        return rolledAt == 0 ? 1 : Math.clamp((now - rolledAt) / (float) ROLL_MS, 0, 1);
     }
 
     /** How often the current song has been played in a row, or 0 when that isn't worth showing. */
@@ -71,15 +105,37 @@ public final class CardTransition {
         return a.title().equalsIgnoreCase(b.title()) ? 2 : 1;
     }
 
-    /** Called every frame with what this card matches right now; the border fades in and out over 0.3 s. */
-    void matched(int level, long now) {
+    /**
+     * Called every frame with what this card matches right now; the border fades in and out over 0.3 s. With motion a new
+     * border draws itself instead of fading in, and a song's first shared listen makes the card hop.
+     */
+    public void matched(int level, long now, boolean moves) {
         if (level > 0) {
             matchLevel = level;
             matchColor = CardPainter.matchColor(current.mainArtist());
+            if (moves && matchShown == 0) {
+                matchSince = now;
+                matchShown = 1;
+            }
+            if (moves && level == 2 && !sameSong(hoppedFor, current)) {
+                hoppedFor = current;
+                hopSince = now;
+            }
         }
         float step = Math.min(300, now - matchUpdated) / 300f;
         matchShown = Math.clamp(level > 0 ? matchShown + step : matchShown - step, 0f, 1f);
         matchUpdated = now;
+    }
+
+    /** How much of the border has been drawn, 0..1. */
+    public float borderDrawn(long now) {
+        return CardPainter.ease((now - matchSince) / (double) BORDER_MS);
+    }
+
+    /** How high the card is in its hop, 0..1. */
+    public float hop(long now) {
+        float t = (now - hopSince) / (float) HOP_MS;
+        return t > 0 && t < 1 ? 4 * t * (1 - t) : 0;
     }
 
     /** Eases how far the card is lifted out of other cards' way, in card heights. */
@@ -92,6 +148,14 @@ public final class CardTransition {
 
     public long positionAt(long now) {
         return advance(current, position, positionUpdated, now);
+    }
+
+    /** Where to draw the progress bar: {@link #positionAt}, except that it glides there after a skip. */
+    public long drawnPositionAt(long now) {
+        long real = positionAt(now);
+        if (real < 0 || glideSince == 0 || now >= glideSince + GLIDE_MS) return real;
+        float left = 1 - CardPainter.ease((now - glideSince) / (double) GLIDE_MS);
+        return Math.clamp(real + Math.round((double) glide * left), 0, Math.max(0, current.duration()));
     }
 
     public long previousPositionAt(long now) {
@@ -107,6 +171,11 @@ public final class CardTransition {
     public float amount(long now, boolean artworkReady) {
         if (fadeStarted < 0 && (artworkReady || now - changedAt >= CardPainter.ART_WAIT_MS)) fadeStarted = now;
         return fadeStarted < 0 ? 0 : CardPainter.ease((now - fadeStarted) / (double) CardPainter.FADE_MS);
+    }
+
+    /** Whether a picture ready at {@code readyAt} was there when the fade began, so a flip can show it solid. */
+    public boolean readyForFade(long readyAt) {
+        return fadeStarted >= 0 && readyAt <= fadeStarted;
     }
 
     /** Slides the card up from below when playback starts from nothing. Song-to-song changes stay put. */

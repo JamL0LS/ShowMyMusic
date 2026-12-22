@@ -220,13 +220,30 @@ def uniform(z, tol=14):
     return float((np.abs(z - med).max(axis=2) <= tol).mean()), med
 
 
-def on_segment(z, p, q, tol=30):
-    """Share of pixels near the straight colour line p..q (what a fade between two opaque colours looks like)."""
+def segment_mask(z, p, q, tol=30):
+    """Pixels near the straight colour line p..q (what a fade between two opaque colours looks like)."""
     p, q = np.array(p, float), np.array(q, float)
     d = q - p
     t = np.clip(((z - p) @ d) / max(float(d @ d), 1.0), 0, 1)
     proj = p + t[..., None] * d
-    return float((np.abs(z - proj).max(axis=2) <= tol).mean())
+    return np.abs(z - proj).max(axis=2) <= tol
+
+
+def on_segment(z, p, q, tol=30):
+    """Share of pixels near the colour line p..q."""
+    return float(segment_mask(z, p, q, tol).mean())
+
+
+def flip_shares(z, old_cover, new_cover, old_plate, new_plate):
+    """
+    The cover square while the cover turns over: (share that is card, share that is the old cover, share that is the new
+    one). Card means either cover, or the plate that shows beside a narrowed one, or the pale frame turning with it.
+    """
+    old, new = [np.abs(z - np.array(c)).max(axis=2) <= 30 for c in (old_cover, new_cover)]
+    card = old | new
+    for white in (0, 0.35, 0.58):  # plate, frame, and the frame's two sides on top of each other
+        card |= segment_mask(z, np.array(old_plate) * (1 - white) + 255 * white, np.array(new_plate) * (1 - white) + 255 * white)
+    return float(card.mean()), float(old.mean()), float(new.mean())
 
 
 class Card:
@@ -353,6 +370,11 @@ def self_check():
     # fades: a card that lets the world through leaves the colour line
     a, b = np.full((20, 20, 3), (100, 0, 100), np.int16), np.full((20, 20, 3), (150, 75, 0), np.int16)
     assert on_segment((a + b) // 2, (100, 0, 100), (150, 75, 0)) == 1
+    half = np.full((20, 20, 3), (100, 0, 100), np.int16)
+    half[:, 5:15] = MAGENTA  # the old cover, narrowed
+    assert flip_shares(half, MAGENTA, ORANGE, (100, 0, 100), (150, 75, 0)) == (1, 0.5, 0)
+    half[:, :5] = (120, 170, 255)  # sky beside it
+    assert flip_shares(half, MAGENTA, ORANGE, (100, 0, 100), (150, 75, 0))[0] == 0.75
     assert on_segment((a + np.array((120, 170, 255))) // 2, (100, 0, 100), (150, 75, 0)) == 0
 
 
@@ -865,15 +887,17 @@ def scenario(screen, svc, run, out, checks, save, joined, entry, jar, latest, cl
             prev = gap
         last = pos.zones(arr(frames[-1]))
         b_cover, b_plate = median(last["cover"]), median(last["gap"])
-        bad, worst, trans = 0, (1.0, None, -1), []
+        bad, worst, trans, turning = 0, (1.0, None, -1), [], 0
         for i, img in enumerate(frames):
             z = pos.zones(arr(img))
             plate_mid = median(z["gap"])
             if np.abs(plate_mid - a_plate).max() > 6 and np.abs(plate_mid - b_plate).max() > 6:
                 trans.append(i)
-            for name, (p, q) in {"cover": (a_cover, b_cover), "gap": (a_plate, b_plate), "left": (a_plate, b_plate),
-                                 "top": (a_plate, b_plate), "bottom": (a_plate, b_plate)}.items():
-                share = on_segment(z[name], p, q)
+            card, old, new = flip_shares(z["cover"], a_cover, b_cover, a_plate, b_plate)
+            turning += 0.05 < old + new < 0.9  # a narrowed cover, with the plate beside it
+            if old > 0.05 and new > 0.05:
+                raise Fail("both covers at once in frame %d: the cover should turn over" % i)
+            for name, share in [("cover", card)] + [(n, on_segment(z[n], a_plate, b_plate)) for n in ("gap", "left", "top", "bottom")]:
                 if share < worst[0]:
                     worst = (share, name, i)
                 if share < 0.97:
@@ -885,6 +909,8 @@ def scenario(screen, svc, run, out, checks, save, joined, entry, jar, latest, cl
             raise Fail("the world shows through the card: %s zone only %.0f%% on the colour fade in frame %d of %d" % (worst[1], worst[0] * 100, i, len(frames)))
         if len(trans) < 3:
             raise Fail("saw only %d frames of the fade, cannot judge it" % len(trans))
+        if not turning:
+            raise Fail("never saw the cover turning over in %d frames" % len(frames))
         state["song_color"] = ORANGE
 
     def to_overhead():

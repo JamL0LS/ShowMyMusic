@@ -41,6 +41,20 @@ public final class CardAssets {
         public long readyAt;
         private long requestedAt, retryAfter;
         private boolean loading, failed, disposed;
+        /** Only for discs: the song, and the picture for each step of a turn, made when a card first shows it. */
+        private String title, artist;
+        private ResourceLocation[] steps;
+
+        /** The picture for a card right now: covers stay as they are, discs turn. */
+        public ResourceLocation turning(long now) {
+            if (title == null) return texture;
+            if (steps == null) {
+                steps = new ResourceLocation[CardPainter.DISC_STEPS];
+                steps[0] = texture;
+                for (int i = 1; i < steps.length; i++) steps[i] = upload(CardPainter.disc(title, artist, i), CardPainter.DISC);
+            }
+            return steps[CardPainter.discStep(now)];
+        }
 
         public boolean ready() {
             return !loading;
@@ -83,7 +97,9 @@ public final class CardAssets {
         BufferedImage image = CardPainter.disc(title, artist);
         int[] colors = CardPainter.dominantPair(image);
         disc = new Art();
-        disc.texture = upload(image);
+        disc.texture = upload(image, CardPainter.DISC); // one texel per "pixel" of the art is all it needs
+        disc.title = title;
+        disc.artist = artist;
         disc.color = CardPainter.background(colors[0]);
         disc.color2 = CardPainter.background(colors[1]);
         disc.readyAt = waiting ? now : 0; // fade in only where the placeholder was up
@@ -143,7 +159,7 @@ public final class CardAssets {
                     art.retryAfter = System.currentTimeMillis() + RETRY_FAILED_MS;
                     art.failed = result == null;
                     if (result == null) return;
-                    art.texture = upload(result);
+                    art.texture = upload(result, ART_SIZE);
                     art.color = color;
                     art.color2 = color2;
                     art.readyAt = System.currentTimeMillis();
@@ -155,11 +171,13 @@ public final class CardAssets {
         }
     }
 
-    private static ResourceLocation upload(BufferedImage image) {
-        NativeImage pixels = new NativeImage(ART_SIZE, ART_SIZE, false);
-        for (int y = 0; y < ART_SIZE; y++) {
-            for (int x = 0; x < ART_SIZE; x++) {
-                ClientCompat.setPixelArgb(pixels, x, y, image.getRGB(x, y));
+    /** Uploads an ART_SIZE picture as a size x size texture, keeping every (ART_SIZE / size)th pixel. */
+    private static ResourceLocation upload(BufferedImage image, int size) {
+        NativeImage pixels = new NativeImage(size, size, false);
+        int step = ART_SIZE / size;
+        for (int y = 0; y < size; y++) {
+            for (int x = 0; x < size; x++) {
+                ClientCompat.setPixelArgb(pixels, x, y, image.getRGB(x * step, y * step));
             }
         }
         ResourceLocation id = ResourceLocation.fromNamespaceAndPath(ListeningTags.ID, "art/" + nextTextureId++);
@@ -222,6 +240,7 @@ public final class CardAssets {
     private static void dispose(Art art) {
         art.disposed = true;
         if (art.texture != null) release(art.texture);
+        if (art.steps != null) for (int i = 1; i < art.steps.length; i++) release(art.steps[i]); // step 0 is the texture
     }
 
     private static void release(ResourceLocation texture) {

@@ -55,13 +55,18 @@ final class ClientCompat {
 
     /** Draws a whole album cover texture as a size x size square in the GUI. */
     static void blitArt(GuiGraphics graphics, ResourceLocation texture, int x, int y, int size) {
+        blitArt(graphics, texture, x, y, size, size);
+    }
+
+    /** The same, squeezed into width x height. */
+    static void blitArt(GuiGraphics graphics, ResourceLocation texture, int x, int y, int width, int height) {
         int art = CardAssets.ART_SIZE;
         //#if MC >= 1.21.6
-        graphics.blit(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED, texture, x, y, 0, 0, size, size, art, art, art, art);
+        graphics.blit(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED, texture, x, y, 0, 0, width, height, art, art, art, art);
         //#elseif MC >= 1.21.2
-        graphics.blit(RenderType::guiTextured, texture, x, y, 0, 0, size, size, art, art, art, art);
+        graphics.blit(RenderType::guiTextured, texture, x, y, 0, 0, width, height, art, art, art, art);
         //#else
-        graphics.blit(texture, x, y, size, size, 0, 0, art, art, art, art);
+        graphics.blit(texture, x, y, width, height, 0, 0, art, art, art, art);
         //#endif
     }
 
