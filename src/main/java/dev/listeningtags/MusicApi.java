@@ -34,6 +34,8 @@ public final class MusicApi {
     private static final String USER_AGENT = "ShowMyMusic/" + BUILD.getProperty("version", "dev") + " ( https://github.com/JamL0LS/ShowMyMusic )";
     private static final int MAX_JSON_BYTES = 256 * 1024;
     private static final long MAX_RETRY_AFTER_MS = 10 * 60 * 1000;
+    /** Test hook (tools/test.py): base URL of a fake music service that answers in place of every https host. */
+    private static final String TEST_SERVICE = System.getProperty("showmymusic.testService", "");
 
     /** Base URL of the Cloudflare Worker that holds the Last.fm API key, or "" if none was packaged. */
     private static final String LASTFM_GATEWAY = loadGatewayUrl();
@@ -167,7 +169,11 @@ public final class MusicApi {
     }
 
     static byte[] download(String url, int limit, int timeoutSeconds, int redirects) throws IOException, InterruptedException {
-        HttpRequest request = HttpRequest.newBuilder(URI.create(url))
+        // url stays the logical address, so redirect checks still run on it.
+        URI logical = URI.create(url);
+        URI target = TEST_SERVICE.isEmpty() ? logical : URI.create(TEST_SERVICE + "/" + logical.getHost() + logical.getRawPath()
+                + (logical.getRawQuery() == null ? "" : "?" + logical.getRawQuery()));
+        HttpRequest request = HttpRequest.newBuilder(target)
                 .timeout(Duration.ofSeconds(timeoutSeconds))
                 .header("User-Agent", USER_AGENT)
                 .GET()
@@ -180,6 +186,8 @@ public final class MusicApi {
                     String next = redirect(url, response.headers().firstValue("Location").orElse(""));
                     if (!next.isEmpty()) return download(next, limit, timeoutSeconds, redirects - 1);
                 }
+                String fresh = response.statusCode() == 404 ? uncachedRetry(url) : "";
+                if (!fresh.isEmpty()) return download(fresh, limit, timeoutSeconds, redirects);
                 if (response.statusCode() != 200) {
                     String retryAfter = response.headers().firstValue("Retry-After").orElse(null);
                     throw new ServiceException(response.statusCode(), retryAfterMillis(retryAfter, System.currentTimeMillis()));
@@ -196,6 +204,12 @@ public final class MusicApi {
         }
         if (bytes.length > limit) throw new IOException("Response exceeds size limit");
         return bytes;
+    }
+
+    /** Last.fm's image CDN keeps serving a cached 404 for covers that exist; a query string gets past it. "" if no retry applies. */
+    static String uncachedRetry(String url) {
+        URI uri = URI.create(url);
+        return "lastfm.freetls.fastly.net".equals(uri.getHost()) && uri.getRawQuery() == null ? url + "?" + System.currentTimeMillis() : "";
     }
 
     private static void close(InputStream body) {

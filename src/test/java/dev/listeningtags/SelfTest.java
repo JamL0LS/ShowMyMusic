@@ -46,6 +46,9 @@ public final class SelfTest {
         check(!MusicApi.stillPlaying(new Track("S", "A", "", "stats.fm", 10, 600_000), 0, 1000), "only Last.fm songs are kept");
         check(MusicApi.keepThroughFailure(2, Track.EMPTY, 0, 1000) && !MusicApi.keepThroughFailure(3, Track.EMPTY, 0, 1000)
                 && MusicApi.keepThroughFailure(5, longSong, 0, 300_000), "failed lookups keep the card for two failures, or while a Last.fm song still plays");
+        check(MusicApi.uncachedRetry("https://lastfm.freetls.fastly.net/i/u/300x300/a.jpg").startsWith("https://lastfm.freetls.fastly.net/i/u/300x300/a.jpg?")
+                && MusicApi.uncachedRetry("https://lastfm.freetls.fastly.net/i/u/a.jpg?1").isEmpty()
+                && MusicApi.uncachedRetry("https://i.scdn.co/image/a").isEmpty(), "a Last.fm cover 404 is retried once with a query string");
         check(MusicApi.lastfmImage("https://lastfm.freetls.fastly.net/i/u/300x300/2a96cbd8b46e442fc41c2b86b821562f.png").isEmpty(), "Last.fm's no-cover star is treated as no artwork");
         check(Track.safeArtwork("https://i.scdn.co.evil.test/image").isEmpty(), "artwork host boundary");
         check(Track.safeArtwork("https://127.0.0.1/image").isEmpty(), "local address rejected");

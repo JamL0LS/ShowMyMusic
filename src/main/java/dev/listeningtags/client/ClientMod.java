@@ -75,10 +75,8 @@ public final class ClientMod {
     private static long popupStartedAt = -1;
     private static boolean popupCrossfade;
 
-    // Test hook for automated launch checks: -Dshowmymusic.debugSong=true plays a sample song without a music account
-    // and switches to third person after 20 seconds in a world, so both the popup and the overhead card get drawn.
-    private static final boolean DEBUG_SONG = Boolean.getBoolean("showmymusic.debugSong");
-    private static long debugJoinedAt = -1;
+    // Test hook for tools/test.py: -Dshowmymusic.testWorld=true makes a superflat creative world from the title screen.
+    private static final boolean TEST_WORLD = Boolean.getBoolean("showmymusic.testWorld");
 
     private record VisibleCard(CardTransition state, Matrix4f pose, Vec3 center) {}
 
@@ -222,7 +220,7 @@ public final class ClientMod {
         while (OPEN_STATS.consumeClick()) mc.setScreen(new StatsScreen());
 
         long now = System.currentTimeMillis();
-        if (DEBUG_SONG) debugTick(mc, now);
+        if (TEST_WORLD) createTestWorld(mc);
         for (CardTransition state : TRACKS.values()) {
             if (state.current.active() && now - state.received > ListeningTags.STALE_AFTER_MS) state.update(Track.EMPTY, now);
         }
@@ -235,14 +233,13 @@ public final class ClientMod {
         }
     }
 
-    private static boolean debugWorldRequested;
+    private static boolean testWorldRequested;
 
-    private static void debugTick(Minecraft mc, long now) {
+    private static void createTestWorld(Minecraft mc) {
         if (mc.player == null) {
-            debugJoinedAt = -1;
             // Make a fresh superflat world from the title screen, then press its Create button.
-            if (mc.screen instanceof net.minecraft.client.gui.screens.TitleScreen && !debugWorldRequested) {
-                debugWorldRequested = true;
+            if (mc.screen instanceof net.minecraft.client.gui.screens.TitleScreen && !testWorldRequested) {
+                testWorldRequested = true;
                 var title = mc.screen;
                 //#if MC >= 1.21.9
                 net.minecraft.client.gui.screens.worldselection.CreateWorldScreen.openFresh(mc, () -> mc.setScreen(title));
@@ -261,20 +258,6 @@ public final class ClientMod {
                             && button.getMessage().getString().equals("Create New World")) ClientCompat.press(button);
                 }
             }
-            return;
-        }
-        if (debugJoinedAt < 0) debugJoinedAt = now;
-        // Re-send like a real poll would, or the card counts as stopped after 45 seconds.
-        if (now >= nextPoll) {
-            nextPoll = now + 5_000;
-            // Two songs taking turns every 20 seconds, so song changes and their crossfade get drawn too.
-            boolean second = (now - debugJoinedAt) / 20_000 % 2 == 1;
-            // Each song is 20 s long and plays to the end, so it should show up as a play in /showallmusic.
-            publish(new Track(second ? "Second Debug Song" : "Debug Song With A Long Title That Scrolls", "Show My Music", "", Track.STATS_FM,
-                    (now - debugJoinedAt) % 20_000, 20_000));
-        }
-        if (now - debugJoinedAt > 30_000 && mc.options.getCameraType().isFirstPerson()) {
-            mc.options.setCameraType(net.minecraft.client.CameraType.THIRD_PERSON_FRONT);
         }
     }
 

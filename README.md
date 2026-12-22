@@ -66,7 +66,7 @@ Fabric: Minecraft 1.21.1 to 26.4. Fabric builds need Fabric API, and Mod Menu is
 
 NeoForge: Minecraft 1.21.1 to 26.4. Any NeoForge build for your Minecraft version works, except 1.21.6 needs NeoForge 21.6.16 or newer and 1.21.7 needs 21.7.1 or newer.
 
-Each Minecraft version has its own jar, named like `show-my-music-fabric-1.21.4-1.4.7.jar`. Use the one that matches your game and loader. Minecraft 26.1 and newer need Java 25. On a server, players without the mod can still join.
+Each Minecraft version has its own jar, named like `show-my-music-fabric-1.21.4-1.4.8.jar`. Use the one that matches your game and loader. Minecraft 26.1 and newer need Java 25. On a server, players without the mod can still join.
 
 ## Getting started
 
@@ -106,11 +106,20 @@ The server only gets the song title, artist and cover link you're sharing. It ne
 
 ## Changelog
 
+### 1.4.8
+
+**New**
+- ListenBrainz support. Pick it under **Music service** and paste your profile link or username. Covers show when your music app sends the album's MusicBrainz ID.
+
+**Fixes**
+- A Last.fm song no longer disappears for a moment when Last.fm can't be reached for a while.
+- A Last.fm cover no longer stays missing when Last.fm's picture server fails the first time.
+- The help text in the settings is easier to read on older Minecraft versions.
+
 ### 1.4.7
 
 **New**
 - Fabric and NeoForge support for Minecraft 26.4.
-- ListenBrainz support. Pick it under **Music service** and paste your profile link or username. Covers show when your music app sends the album's MusicBrainz ID.
 
 **Fixes**
 - Song updates no longer stop until you restart the game when a connection drops halfway through a lookup.
@@ -119,8 +128,6 @@ The server only gets the song title, artist and cover link you're sharing. It ne
 - Covers keep loading when more than 64 different ones are on screen.
 - When the service can't be reached, the settings say so instead of showing "null".
 - Last.fm songs no longer disappear partway through when Last.fm doesn't know the song's length or a lookup briefly fails. A song of unknown length stays up for a minute after Last.fm stops reporting it, and a different song still replaces it right away.
-- A Last.fm song no longer disappears for a moment when Last.fm can't be reached for a while.
-- The help text in the settings is easier to read on older Minecraft versions.
 - NeoForge no longer refuses to load the mod on beta NeoForge builds with "requires neoforge 21.x or above". Every Minecraft version now works on its oldest NeoForge build, so you don't need the newest one.
 
 **Changes**
@@ -155,6 +162,10 @@ You need Java 25 to run Gradle. If Java 21 isn't installed, Gradle downloads it 
 ```
 
 The jar ends up in `versions/fabric-1.21.4/build/libs/`. Each folder under `versions/` is one loader and Minecraft version. Shared code lives in `src/main`, and the loader entry points live in `src/fabric` and `src/neoforge`. Code that differs between versions uses `//#if MC >= 1.21.5` style blocks, which `build.gradle` resolves before compiling.
+
+`python3 tools/test.py --all` tests every version in the real game.
+
+`python3 tools/release.py` shows what would go to CurseForge. Add `--upload` to publish.
 
 `gateway/worker.js` is a copy of the Cloudflare Worker that looks up Last.fm songs. The mod's build doesn't use it.
 

@@ -198,6 +198,16 @@ subprojects { p ->
             add(modImplementation, "net.fabricmc.fabric-api:fabric-api:${p.fabric_api_version}")
             add(modCompileOnly, "com.terraformersmc:modmenu:${p.modmenu_version}") { transitive = false }
         }
+        // tools/test.py runs the finished release jar in a production setup, with Fabric API next to it.
+        dependencies { productionRuntimeMods "net.fabricmc.fabric-api:fabric-api:${p.fabric_api_version}" }
+        tasks.register('releaseClient', net.fabricmc.loom.task.prod.ClientProductionRunTask) {
+            useXVFB = false
+            mods.from(tasks.named(unobfuscated ? 'jar' : 'remapJar'))
+            runDir = layout.buildDirectory.dir('test-run')
+            // Gradle wipes a task's output folder before it runs, so options.txt and the config are copied in afterwards.
+            doFirst { copy { from layout.buildDirectory.dir('test-files'); into layout.buildDirectory.dir('test-run') } }
+            jvmArgs.addAll(providers.gradleProperty('testJvmArgs').map { it.tokenize() }.orElse([]))
+        }
     } else {
         neoForge {
             version = p.neoforge_version
@@ -206,6 +216,22 @@ subprojects { p ->
                 server {
                     server()
                     programArgument '--nogui'
+                }
+                // tools/test.py: loads the finished jar from build/test-run/mods instead of the class folders (loadedMods stays empty).
+                releaseClient {
+                    client()
+                    loadedMods = []
+                    programArguments.addAll('--width', '1280', '--height', '720') // otherwise options.txt's window size is ignored
+                    gameDirectory = layout.buildDirectory.dir('test-run')
+                    jvmArguments.addAll(providers.gradleProperty('testJvmArgs').map { it.tokenize() }.orElse([]))
+                    taskBefore tasks.register('stageTestFiles', Copy) {
+                        from layout.buildDirectory.dir('test-files')
+                        into layout.buildDirectory.dir('test-run')
+                    }
+                    taskBefore tasks.register('stageReleaseJar', Sync) {
+                        from(tasks.named('jar'))
+                        into layout.buildDirectory.dir('test-run/mods')
+                    }
                 }
             }
             mods {
