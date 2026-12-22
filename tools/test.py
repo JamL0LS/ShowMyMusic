@@ -295,6 +295,14 @@ def self_check():
     assert not bare_view(arr(hud)) and not pause_menu(arr(hud))
     ImageDraw.Draw(hud).rectangle([458, 678, 500, 718], fill=(255, 255, 255))
     assert bare_view(arr(hud))
+    bright = Image.new("RGB", (1280, 720), (135, 177, 255))
+    d = ImageDraw.Draw(bright)
+    d.rectangle([0, 16, 335, 107], fill=(186, 77, 67))  # a bright popup plate
+    d.rectangle([100, 35, 200, 45], fill=(252, 252, 252))  # title
+    assert live_card(arr(bright)) is False, "a flat cover square is the placeholder"
+    for i in range(20):  # a cover whose background is the plate's own colour
+        d.rectangle([20 + i * 2, 40, 21 + i * 2, 80], fill=(i * 12, 90, 60))
+    assert live_card(arr(bright)) is True
     # fades: a card that lets the world through leaves the colour line
     a, b = np.full((20, 20, 3), (100, 0, 100), np.int16), np.full((20, 20, 3), (150, 75, 0), np.int16)
     assert on_segment((a + b) // 2, (100, 0, 100), (150, 75, 0)) == 1
@@ -616,20 +624,29 @@ def make_sheet(out, shots):
     sheet.save(out / "sheet.png")
 
 
+def live_card(a):
+    """What a real account's popup shows: None for no card, else whether it has a cover. No colour is assumed."""
+    card = Card.popup(0)
+    share, plate = uniform(card.zones(a)["gap"], 14)
+    text = int((card.text_zone(a) >= 235).all(axis=2).sum())
+    # a card stands out from what is just right of it and below it; flat sky with white cloud pixels does not
+    around = (card.zone(a, 492, 16, 520, 116), card.zone(a, 24, 144, 456, 160))
+    if share < 0.9 or text < 40 or any(np.abs(median(z) - plate).max() <= 30 for z in around):
+        return None
+    # shortcut: a cover of only a few flat colours counts as the music-note placeholder; compare shapes if one shows up
+    colours = np.unique((card.zones(a)["cover"] >> 3).reshape(-1, 3), axis=0)
+    return len(colours) > 8
+
+
 def live_run(screen, out, entry, save, started):
     """Joins with a real account and reports whether a card with a cover appears. Never touches results.json."""
-    card = Card.popup(0)
     end, seen = time.time() + 60, None
     while time.time() < end:
         img = screen.shot()
-        a = arr(img)
-        z = card.zones(a)
-        plate_share, plate = uniform(z["gap"], 14)
-        text = int((card.text_zone(a) >= 235).all(axis=2).sum())
-        cover_share = float((np.abs(z["cover"] - plate).max(axis=2) > 30).mean())
-        if plate_share >= 0.9 and plate.max() < 150 and text >= 40:
-            seen = (cover_share > 0.5, img)
-            if cover_share > 0.5:
+        cover = live_card(arr(img))
+        if cover is not None:
+            seen = (cover, img)
+            if cover:
                 break
         time.sleep(1)
     img = seen[1] if seen else screen.shot()
