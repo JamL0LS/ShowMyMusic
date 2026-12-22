@@ -53,6 +53,16 @@ public final class SelfTest {
         check(Track.clean("a\nb§c",256).equals("a b c"), "control and formatting removed");
         check(Settings.profileName("https://stats.fm/hosps", "stats.fm").equals("hosps"), "stats profile URL");
         check(Settings.profileName("https://www.last.fm/user/example", "Last.fm").equals("example"), "Last.fm profile URL");
+        for (String link : new String[]{"stats.fm/example", "Stats.fm/example/", "https://stats.fm/user/example", "example"})
+            check(Settings.profileName(link, "stats.fm").equals("example"), "stats.fm profile link " + link);
+        for (String link : new String[]{"last.fm/user/example", "www.last.fm/user/example", "https://www.last.fm/de/user/example/library", "example"})
+            check(Settings.profileName(link, "Last.fm").equals("example"), "Last.fm profile link " + link);
+        for (String link : new String[]{"last.fm/music/Artist", "stats.fm/example", "https://last.fm.evil.test/user/example", "https://last.fm", "my name/x", "/", "my name"}) {
+            String reason = "";
+            try { Settings.profileName(link, "Last.fm"); } catch (IllegalArgumentException rejected) { reason = rejected.getMessage(); }
+            check(reason.startsWith("Use a ") || reason.startsWith("Enter your "), "not a Last.fm profile, with a readable reason: " + link);
+        }
+        downloadCheck();
         check(CardPainter.scroll(100, 0) == 0 && CardPainter.scroll(100, 3) > 0, "marquee movement and pause");
         BufferedImage cover = new BufferedImage(104,104,BufferedImage.TYPE_INT_ARGB);
         Graphics2D g = cover.createGraphics(); g.setColor(new Color(190,25,65)); g.fillRect(0,0,104,104); g.setColor(Color.WHITE); g.fillRect(0,0,20,20); g.dispose();
@@ -117,6 +127,28 @@ public final class SelfTest {
         legacyImportCheck();
         //#endif
         System.out.println("All listening, privacy, parser, color and marquee checks passed.");
+    }
+    /** A reply that stops halfway must end in an error, not hang: the mod never polls again while a lookup is running. */
+    private static void downloadCheck() throws Exception {
+        try (var server = new java.net.ServerSocket(0, 5, java.net.InetAddress.getLoopbackAddress())) {
+            Thread stalls = new Thread(() -> {
+                try (var socket = server.accept()) {
+                    socket.getInputStream().read(new byte[4096]);
+                    socket.getOutputStream().write("HTTP/1.1 200 OK\r\nContent-Length: 1000\r\n\r\n{".getBytes());
+                    socket.getOutputStream().flush();
+                    Thread.sleep(60_000);
+                } catch (java.io.IOException | InterruptedException ignored) {}
+            });
+            stalls.setDaemon(true);
+            stalls.start();
+            String url = "http://127.0.0.1:" + server.getLocalPort() + "/";
+            var lookup = java.util.concurrent.CompletableFuture.supplyAsync(() -> downloadError(url));
+            check(lookup.get(20, java.util.concurrent.TimeUnit.SECONDS).equals("Could not reach the service"), "a stalled reply times out");
+        }
+        check(downloadError("http://127.0.0.1:1/").equals("Could not reach the service"), "no connection gives a readable reason, not null");
+    }
+    private static String downloadError(String url) {
+        try { MusicApi.download(url, 1000, 1); return "no error"; } catch (Exception e) { return String.valueOf(e.getMessage()); }
     }
     /** A song whose position isn't reported (like Last.fm). */
     private static Track song(String title, String artist, long duration) { return new Track(title, artist, "", "Last.fm", -1, duration); }
@@ -211,6 +243,12 @@ public final class SelfTest {
         Track noLength = new Track("L", "Artist", "", "Last.fm", -1, 0);
         for (long t = 0; t <= 300_000; t += 10_000) fallback.heard(noLength, t0 + t, t);
         check(fallback.totalPlays == 1, "unknown length counts once after 60 s");
+        PlayerStats missing = new PlayerStats();
+        for (long t = 0; t <= 360_000; t += 10_000) missing.heard(song("Six", "Artist", t == 100_000 ? 0 : 360_000), t0 + t, t);
+        check(missing.totalPlays == 1, "a length missing from one answer doesn't count the play twice");
+        PlayerStats fake = new PlayerStats();
+        for (long t = 0; t <= 600_000; t += 1000) fake.heard(new Track("Fake " + t, "Artist", "", "stats.fm", 0, 1), t0 + t, t);
+        check(fake.totalPlays == 0 && fake.songs.isEmpty(), "songs of 1 ms from a modified client never count");
 
         PlayerStats caps = new PlayerStats();
         Track favorite = new Track("Fav", "Fav, X", "", "stats.fm", 0, 1, "Fav");

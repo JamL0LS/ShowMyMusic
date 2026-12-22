@@ -5,13 +5,17 @@ import com.google.gson.GsonBuilder;
 import dev.listeningtags.Track;
 import java.io.IOException;
 import java.net.URI;
+import java.net.URISyntaxException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.List;
+import java.util.Locale;
 
 /** Client settings, stored as JSON in config/listeningtags.json. */
 public final class Settings {
     static final String SAVE_ERROR = "Could not save config/listeningtags.json.";
+    private static final String PROFILE_HINT = "Enter your profile username or full profile URL.";
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
 
     public String service = Track.STATS_FM;
@@ -65,25 +69,31 @@ public final class Settings {
     }
 
     /**
-     * Accepts a bare username or a full profile link (https://stats.fm/name or
-     * https://www.last.fm/user/name) and returns just the username.
+     * Accepts a bare username or a profile link, with or without https:// (stats.fm/name, stats.fm/user/name,
+     * last.fm/user/name or last.fm/de/user/name), and returns just the username.
      */
     public static String profileName(String input, String service) {
         String value = input.strip();
         boolean stats = service.equals(Track.STATS_FM);
-        if (value.startsWith("http://") || value.startsWith("https://")) {
-            URI uri = URI.create(value);
-            String host = uri.getHost();
+        if (value.contains("/")) {
+            URI uri;
+            try {
+                uri = new URI(value.contains("://") ? value : "https://" + value);
+            } catch (URISyntaxException e) {
+                throw new IllegalArgumentException(PROFILE_HINT);
+            }
+            String host = uri.getHost() == null ? null : uri.getHost().toLowerCase(Locale.ROOT);
             String expected = stats ? "stats.fm" : "last.fm";
             if (host == null || !(host.equals(expected) || host.equals("www." + expected))) {
                 throw new IllegalArgumentException("Use a " + expected + " profile URL.");
             }
-            String[] parts = uri.getPath().split("/");
-            if (stats) value = parts.length > 1 ? parts[1] : "";
-            else value = parts.length > 2 && parts[1].equals("user") ? parts[2] : "";
+            List<String> parts = List.of(uri.getPath().split("/"));
+            int name = parts.indexOf("user") + 1;
+            if (name > 0 && name < parts.size()) value = parts.get(name);
+            else value = stats && parts.size() > 1 ? parts.get(1) : "";
         }
         if (!value.matches("[A-Za-z0-9_.-]{1,100}")) {
-            throw new IllegalArgumentException("Enter your profile username or full profile URL.");
+            throw new IllegalArgumentException(PROFILE_HINT);
         }
         return value;
     }

@@ -21,6 +21,8 @@ import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Properties;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 
 /** Fetches the current song from stats.fm or Last.fm. */
 public final class MusicApi {
@@ -117,20 +119,41 @@ public final class MusicApi {
 
     /** Downloads at most {@code limit} bytes, failing on non-200 responses or anything larger. */
     public static byte[] download(String url, int limit) throws IOException, InterruptedException {
+        return download(url, limit, 12);
+    }
+
+    static byte[] download(String url, int limit, int timeoutSeconds) throws IOException, InterruptedException {
         HttpRequest request = HttpRequest.newBuilder(URI.create(url))
-                .timeout(Duration.ofSeconds(12))
+                .timeout(Duration.ofSeconds(timeoutSeconds))
                 .header("User-Agent", USER_AGENT)
                 .GET()
                 .build();
-        HttpResponse<InputStream> response = HTTP.send(request, HttpResponse.BodyHandlers.ofInputStream());
-        try (InputStream body = response.body()) {
-            if (response.statusCode() != 200) {
-                String retryAfter = response.headers().firstValue("Retry-After").orElse(null);
-                throw new ServiceException(response.statusCode(), retryAfterMillis(retryAfter, System.currentTimeMillis()));
+        byte[] bytes;
+        try {
+            HttpResponse<InputStream> response = HTTP.send(request, HttpResponse.BodyHandlers.ofInputStream());
+            try (InputStream body = response.body()) {
+                if (response.statusCode() != 200) {
+                    String retryAfter = response.headers().firstValue("Retry-After").orElse(null);
+                    throw new ServiceException(response.statusCode(), retryAfterMillis(retryAfter, System.currentTimeMillis()));
+                }
+                // The request's timeout ends once the headers arrive, so a reply that stalls halfway would block forever.
+                CompletableFuture.delayedExecutor(timeoutSeconds, TimeUnit.SECONDS).execute(() -> close(body));
+                bytes = body.readNBytes(limit + 1);
             }
-            byte[] bytes = body.readNBytes(limit + 1);
-            if (bytes.length > limit) throw new IOException("Response exceeds size limit");
-            return bytes;
+        } catch (ServiceException answered) {
+            throw answered;
+        } catch (IOException e) {
+            // Java's own message is often missing ("null") or cryptic, and players see this one in the settings.
+            throw new IOException("Could not reach the service", e);
+        }
+        if (bytes.length > limit) throw new IOException("Response exceeds size limit");
+        return bytes;
+    }
+
+    private static void close(InputStream body) {
+        try {
+            body.close();
+        } catch (IOException ignored) {
         }
     }
 

@@ -20,6 +20,8 @@ import net.minecraft.nbt.StringTag;
  */
 public final class PlayerStats {
     static final long DAY_MS = 86_400_000, GAP_CAP_MS = 30_000, FALLBACK_PLAY_MS = 60_000, RECENT_AFTER_MS = 30_000;
+    /** No play counts sooner than this, so a modified client can't add several a second by reporting songs of 1 ms. */
+    static final long MIN_PLAY_MS = 10_000;
     /** Last.fm's scrobble rule: a play counts after half the song or this long, whichever comes first. */
     static final long LASTFM_PLAY_CAP_MS = 240_000;
     static final int LOG_DAYS = 365, DAILY_DAYS = 366, MAX_ARTISTS = 500, MAX_RECENT = 20;
@@ -100,7 +102,13 @@ public final class PlayerStats {
         long duration = track.duration();
         // stats.fm reports the position, so about 90% of the song. Last.fm songs use Last.fm's own scrobble rule: it
         // shows each song as playing 20-30 s late, so their start is never heard and 90% would rarely be reached.
-        long needed = track.progress() >= 0 ? duration * 9 / 10 : Math.min(duration / 2, LASTFM_PLAY_CAP_MS);
+        long needed = Math.max(MIN_PLAY_MS, track.progress() >= 0 ? duration * 9 / 10 : Math.min(duration / 2, LASTFM_PLAY_CAP_MS));
+        // Last.fm's length can be missing from one answer and back in the next. If this play was already counted without
+        // it, take the song's length off now, or it would count a second time.
+        if (duration > 0 && fallbackCounted) {
+            heard -= duration;
+            fallbackCounted = false;
+        }
         boolean fullPlay = duration > 0 ? heard >= needed : !fallbackCounted && heard >= FALLBACK_PLAY_MS;
         // Recent songs show anything heard for 30 s (or fully played, for shorter songs); stats only count full plays.
         if (!inRecent && (fullPlay || heard >= RECENT_AFTER_MS)) {

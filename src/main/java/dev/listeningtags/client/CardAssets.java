@@ -21,7 +21,8 @@ import net.minecraft.resources.ResourceLocation;
 public final class CardAssets {
     /** Covers are cropped square and resized to this many pixels. */
     public static final int ART_SIZE = 104;
-    private static final int MAX_CACHED = 64;
+    /** About 11 MB of covers. Must stay above the number on screen at once, or they'd keep evicting each other. */
+    private static final int MAX_CACHED = 256;
     private static final int MAX_DOWNLOAD_BYTES = 4 * 1024 * 1024;
     private static final int MAX_IMAGE_SIDE = 4096, MAX_IMAGE_PIXELS = 16_000_000;
     private static final long RETRY_FAILED_MS = 60_000;

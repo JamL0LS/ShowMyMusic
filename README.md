@@ -98,7 +98,7 @@ You can bind a key to each one under **Options → Controls → Key Binds → Sh
 
 ## Privacy
 
-The server only gets the song title, artist and cover link you're sharing. It never sees your password, your API keys, or your stats.fm or Last.fm username. Turn off **Share my music** and nothing is sent. Your card is also cleared when you leave the server.
+The server only gets the song title, artist and cover link you're sharing. It never sees your password or your stats.fm or Last.fm username. If you use Last.fm, the mod sends your Last.fm username to a small lookup server run for this mod, which asks Last.fm what you're playing. Your stats.fm username only goes to stats.fm. Turn off **Share my music** and nothing is sent. Your card is also cleared when you leave the server.
 
 ## Changelog
 
@@ -108,11 +108,17 @@ The server only gets the song title, artist and cover link you're sharing. It ne
 - Fabric and NeoForge support for Minecraft 26.4.
 
 **Fixes**
+- Song updates no longer stop until you restart the game when a connection drops halfway through a lookup.
+- Profile links work without `https://`, and so do `stats.fm/user/yourname` and Last.fm links with a language in them.
+- One Last.fm play no longer counts twice when Last.fm briefly leaves out the song's length.
+- Covers keep loading when more than 64 different ones are on screen.
+- When the service can't be reached, the settings say so instead of showing "null".
 - Last.fm songs no longer disappear partway through when Last.fm doesn't know the song's length or a lookup briefly fails. A song of unknown length stays up for a minute after Last.fm stops reporting it, and a different song still replaces it right away.
 - NeoForge no longer refuses to load the mod on beta NeoForge builds with "requires neoforge 21.x or above". Every Minecraft version now works on its oldest NeoForge build, so you don't need the newest one.
 
 **Changes**
 - Minecraft 1.21.6 needs NeoForge 21.6.16 or newer, and 1.21.7 needs 21.7.1 or newer. Earlier builds are missing parts of NeoForge the mod uses, so NeoForge now asks you to update instead of the game crashing.
+- A play needs at least 10 seconds of listening, so a modified client can no longer add fake plays every second.
 
 ### 1.4.6
 
@@ -142,6 +148,8 @@ You need Java 25 to run Gradle. If Java 21 isn't installed, Gradle downloads it 
 ```
 
 The jar ends up in `versions/fabric-1.21.4/build/libs/`. Each folder under `versions/` is one loader and Minecraft version. Shared code lives in `src/main`, and the loader entry points live in `src/fabric` and `src/neoforge`. Code that differs between versions uses `//#if MC >= 1.21.5` style blocks, which `build.gradle` resolves before compiling.
+
+`gateway/worker.js` is a copy of the Cloudflare Worker that looks up Last.fm songs. The mod's build doesn't use it.
 
 ## License
 
