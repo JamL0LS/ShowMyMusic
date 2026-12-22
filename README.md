@@ -155,6 +155,7 @@ The server only gets the song title, artist and cover link you're sharing. It ne
 
 **Fixes**
 - On Fabric, cards and covers from the last server are now always cleared when you leave. Sometimes they weren't.
+- On 26.3 and 26.4, a big crowd with cards no longer slows the game down so much. With 100 players in view, the game now runs about twice as fast as before.
 - On 1.21.1 to 1.21.10, the first click on **Music service**, **Popup size** or **Card view distance** now goes to the next choice. It used to jump to the second one in the list.
 
 ### 1.4.8

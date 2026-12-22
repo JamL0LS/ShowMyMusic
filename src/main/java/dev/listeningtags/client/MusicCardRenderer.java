@@ -378,7 +378,10 @@ public final class MusicCardRenderer {
     /** Submits the card's quads and glyphs to the level renderer, in order. Used for world cards from 26.2. */
     static final class SubmitCanvas implements CardCanvas {
         private static final com.mojang.blaze3d.vertex.PoseStack IDENTITY = new com.mojang.blaze3d.vertex.PoseStack();
+        private static final Object TEXT = new Object();
         private final Matrix4f matrix;
+        /** The layer of the card's previous piece, or TEXT; null before the first. */
+        private Object lastLayer;
 
         SubmitCanvas(Matrix4f matrix) {
             this.matrix = matrix;
@@ -387,7 +390,8 @@ public final class MusicCardRenderer {
         @Override
         public void quad(ResourceLocation texture, float x0, float y0, float x1, float y1, float z, int leftColor, int rightColor, float alpha) {
             if (alpha < INVISIBLE || x1 <= x0) return;
-            collector.order(order++).submitCustomGeometry(IDENTITY, ClientCompat.cardLayer(texture == null ? CardAssets.white() : texture),
+            var type = ClientCompat.cardLayer(texture == null ? CardAssets.white() : texture);
+            collector.order(orderFor(type)).submitCustomGeometry(IDENTITY, type,
                     (pose, out) -> {
                         vertex(out, matrix, x0, y0, z, leftColor, alpha, 0, 0);
                         vertex(out, matrix, x0, y1, z, leftColor, alpha, 0, 1);
@@ -400,7 +404,7 @@ public final class MusicCardRenderer {
         public void text(Font font, String value, float x, float y, float scale, float width, float offset, int argb) {
             Matrix4f textMatrix = new Matrix4f(matrix).translate(x, y, 0.05f).scale(scale, scale, 1);
             float available = width / scale;
-            var layer = collector.order(order++);
+            var layer = collector.order(orderFor(TEXT));
             font.prepareText(value, -offset, 0, argb, false, 0).visit(new Font.GlyphVisitor() {
                 @Override
                 public void acceptGlyph(net.minecraft.client.gui.font.TextRenderable.Styled glyph) {
@@ -409,6 +413,15 @@ public final class MusicCardRenderer {
                             glyph.render(new Matrix4f(), new ClippedText(out, textMatrix, 0, available), LightTexture.FULL_BRIGHT, false));
                 }
             });
+        }
+
+        /** Since 26.3 the game compares every order with all earlier ones, so an order per rectangle is slow with many cards. */
+        private int orderFor(Object layer) {
+            if (layer != lastLayer) {
+                lastLayer = layer;
+                order++;
+            }
+            return order;
         }
 
         @Override
@@ -422,7 +435,7 @@ public final class MusicCardRenderer {
         void depthPlate(float width) {
             // Three rectangles make the stepped corners, matching panel()'s cornerInset for overhead cards.
             // 0.12 alpha: just over the text shader's discard cutoff, so it still writes depth.
-            collector.order(order++).submitCustomGeometry(IDENTITY, net.minecraft.client.renderer.rendertype.RenderTypes.text(CardAssets.white()),
+            collector.order(++order).submitCustomGeometry(IDENTITY, net.minecraft.client.renderer.rendertype.RenderTypes.text(CardAssets.white()),
                     (pose, out) -> {
                         for (int step = 0; step <= 2; step++) {
                             float x0 = (2 - step) * BEVEL, y0 = step * BEVEL;
