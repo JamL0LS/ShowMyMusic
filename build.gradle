@@ -158,7 +158,7 @@ subprojects { p ->
         swaps['RenderPipelines.GUI_TEXTURED'] = 'GuiPipeline.TEXTURED'
         swaps['SoundEvents.UI_BUTTON_CLICK, 1'] = 'SoundEvents.UI_BUTTON_CLICK'
     }
-    String mixins = compareVersions(mc, '26.2') < 0 && loader == 'fabric' ? '"listeningtags.mixins.json"' : ''
+    String mixins = compareVersions(mc, '26.2') < 0 && loader == 'fabric' ? ', "listeningtags.mixins.json"' : ''
 
     def preprocessTask = { String name, List<File> sources ->
         def output = layout.buildDirectory.dir("preprocessed/$name")

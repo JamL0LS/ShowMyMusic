@@ -12,6 +12,7 @@ import gzip
 import hashlib
 import io
 import json
+import math
 import os
 import re
 import shutil
@@ -338,6 +339,15 @@ def self_check():
     for i in range(20):  # a cover whose background is the plate's own colour
         d.rectangle([20 + i * 2, 40, 21 + i * 2, 80], fill=(i * 12, 90, 60))
     assert live_card(arr(bright)) is True
+    popup = Card.popup(0)
+    cx, cy = popup.ox + 66 * popup.s, popup.oy + 66 * popup.s
+    for cell in range(11, 1, -1):  # the disc's record, grooves alternating, with many colours around it
+        rad = cell * 4 * popup.s
+        d.ellipse([cx - rad, cy - rad, cx + rad, cy + rad], fill=VINYL[cell % 2])
+    d.ellipse([cx - 9, cy - 9, cx + 9, cy + 9], fill=(230, 40, 90))
+    for i in range(10):  # and in the corner
+        d.point((popup.ox + 20 * popup.s + i, popup.oy + 20 * popup.s), fill=(i * 20, 200 - i * 10, 40))
+    assert live_card(arr(bright)) is False, "the music disc is not a cover"
     # fades: a card that lets the world through leaves the colour line
     a, b = np.full((20, 20, 3), (100, 0, 100), np.int16), np.full((20, 20, 3), (150, 75, 0), np.int16)
     assert on_segment((a + b) // 2, (100, 0, 100), (150, 75, 0)) == 1
@@ -618,7 +628,7 @@ def run_target(target, service_name, live=None):
         scenario(screen, svc, run, out, checks, save, joined, entry, jar, latest, classload, version, loader)
     except Fail as e:
         checks.setdefault("launch", str(e))
-        for name in ("popup", "crossfade", "overhead", "solid", "settings", "drag", "stats", "stop", "log"):
+        for name in ("popup", "crossfade", "overhead", "solid", "settings", "drag", "tab", "stats", "stop", "log"):
             checks.setdefault(name, "not run: " + str(e))
     except Exception as e:  # a bug in this tool must not read as a pass
         traceback.print_exc()
@@ -646,7 +656,7 @@ def run_target(target, service_name, live=None):
 
 
 def make_sheet(out, shots):
-    names = [n for n in ("popup", "crossfade", "overhead", "solid", "settings", "drag", "stats", "stop") if n in shots]
+    names = [n for n in ("popup", "crossfade", "overhead", "solid", "settings", "drag", "tab", "stats", "stop") if n in shots]
     if not names:
         return
     thumbs = []
@@ -661,6 +671,18 @@ def make_sheet(out, shots):
     sheet.save(out / "sheet.png")
 
 
+VINYL = ((0x17, 0x17, 0x1C), (0x2E, 0x2E, 0x36), (0x55, 0x55, 0x5F), (0x8B, 0x8B, 0x99))  # CardPainter.disc's record
+
+
+def is_disc(a, card):
+    """The mod's own music disc, drawn for a song without a cover: its fixed greys ring the middle of the cover square."""
+    pixels = np.array([a[round(card.oy + (66 + 4 * r * math.sin(t)) * card.s), round(card.ox + (66 + 4 * r * math.cos(t)) * card.s)]
+                       for r in (7.5, 8.5, 9.5, 10.5) for t in np.linspace(0, 2 * math.pi, 64, endpoint=False)])
+    greys = [np.abs(pixels - np.array(g)).max(axis=1) <= 8 for g in VINYL]
+    # both groove greys as well, so that a plain dark cover doesn't count
+    return np.any(greys, axis=0).mean() >= 0.85 and greys[0].mean() >= 0.15 and greys[1].mean() >= 0.15
+
+
 def live_card(a):
     """What a real account's popup shows: None for no card, else whether it has a cover. No colour is assumed."""
     card = Card.popup(0)
@@ -670,7 +692,9 @@ def live_card(a):
     around = (card.zone(a, 492, 16, 520, 116), card.zone(a, 24, 144, 456, 160))
     if share < 0.9 or text < 40 or any(np.abs(median(z) - plate).max() <= 30 for z in around):
         return None
-    # shortcut: a cover of only a few flat colours counts as the music-note placeholder; compare shapes if one shows up
+    if is_disc(a, card):
+        return False
+    # shortcut: a cover of only a few flat colours counts as the placeholder; compare shapes if one shows up
     colours = np.unique((card.zones(a)["cover"] >> 3).reshape(-1, 3), axis=0)
     return len(colours) > 8
 
@@ -681,6 +705,10 @@ def live_run(screen, out, entry, save, started):
     while time.time() < end:
         img = screen.shot()
         cover = live_card(arr(img))
+        if cover:
+            time.sleep(1.5)  # a disc that is still fading in looks like neither, so look again
+            img = screen.shot()
+            cover = live_card(arr(img))
         if cover is not None:
             seen = (cover, img)
             if cover:
@@ -786,6 +814,34 @@ def scenario(screen, svc, run, out, checks, save, joined, entry, jar, latest, cl
         if not top_ok:
             raise Fail("popup not drawn at the dragged position (%s)" % why)
         state["popupY"] = cfg["popupY"]
+
+    def tab():
+        """The Tab list's cover comes from an optional mixin, so a hook that no longer matches only shows up here."""
+        # Singleplayer only opens the list when it has a score column.
+        screen.chat("scoreboard objectives add smm dummy")
+        screen.chat("scoreboard objectives setdisplay list smm")
+        time.sleep(1)
+        screen.xd("keydown", "Tab")
+        try:
+            def listed(a):
+                box = bbox_of(near(a[:80, 330:950], MAGENTA, 40))  # the popup, left of this, has the cover too
+                if not box:
+                    return False, "no cover in the Tab list"
+                x0, y0, x1, y1 = box[0] + 330, box[1], box[2] + 330, box[3]
+                if not (14 <= x1 - x0 <= 18 and 14 <= y1 - y0 <= 18 and near(a[y0:y1, x0:x1], MAGENTA, 40).mean() >= 0.95):
+                    return False, "the cover in the Tab list is %dx%d or covered up" % (x1 - x0, y1 - y0)
+                face = a[y0:y1, x0 - 18:x0 - 2] >> 3
+                if len(np.unique(face.reshape(-1, 3), axis=0)) < 4:
+                    return False, "no face in front of the cover"
+                if text_pixels(a, (x1 + 2, y0, x1 + 200, y1), TITLE) < 30 or text_pixels(a, (x1, y0, x1 + 4, y1), TITLE):
+                    return False, "no name after the cover, or no gap before it"
+                return True, ""
+
+            img, _ = screen.wait(listed, 10, what="the cover in the Tab list")
+            save("tab", img)
+        finally:
+            screen.xd("keyup", "Tab")
+            screen.chat("scoreboard objectives remove smm")
 
     def crossfade():
         pos = Card.popup(state.get("popupY", 0))
@@ -979,6 +1035,7 @@ def scenario(screen, svc, run, out, checks, save, joined, entry, jar, latest, cl
     check("popup", popup)
     check("settings", settings)
     check("drag", drag)
+    check("tab", tab)
     wait = joined + 28 - time.time()  # a play counts after 90% of 24 s heard (stats.fm), with up to 3 s lost to the first poll and the repeat
     time.sleep(max(0, wait))
     check("crossfade", crossfade)

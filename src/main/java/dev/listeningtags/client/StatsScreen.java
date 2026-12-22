@@ -3,6 +3,7 @@ package dev.listeningtags.client;
 import dev.listeningtags.PlayerStats.Recent;
 import dev.listeningtags.StatsPackets;
 import dev.listeningtags.StatsPackets.Entry;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
@@ -23,10 +24,15 @@ import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.network.chat.Component;
 import net.minecraft.sounds.SoundEvents;
 
-/** /showallmusic: everyone's listening stats on this server, as an expandable player list or a leaderboard. */
+/**
+ * /showallmusic: everyone's listening stats on this server, as an expandable player list or a leaderboard, and the
+ * songs this player walked past.
+ */
 public final class StatsScreen extends ModScreen {
     private static final int ROW = 20, LINE = 12, SONG = 14, GAP = 2, SCROLLBAR = 6;
     private static final int MUTED = 0xFF8A90A0, ONLINE = 0xFF55FF55, GOLD = 0xFFFFD700, SILVER = 0xFFC0C0C0, BRONZE = 0xFFCD7F32;
+    private static final int WALKED_ROW = 28, COPY_WIDTH = 50;
+    private static final long COPIED_MS = 1500;
     private static final int[] RANGE_DAYS = {7, 30, 182, 365, 0};
     private static final String[] RANGE_NAMES = {"1 week", "1 month", "6 months", "1 year", "All time"};
     private static final String[] SORT_NAMES = {"Listening time", "Different songs", "Top artist"};
@@ -38,7 +44,12 @@ public final class StatsScreen extends ModScreen {
     private static final Map<UUID, PlayerSkin> FACES = new ConcurrentHashMap<>();
     private static final Set<UUID> FACE_LOOKUPS = ConcurrentHashMap.newKeySet();
 
-    private boolean leaderboard;
+    private boolean leaderboard, walked;
+    private List<WalkedPast.Song> walkedSongs = List.of(); // taken when the tab opens, so rows don't move under the mouse
+    private final List<Button> copyButtons = new ArrayList<>();
+    private Button copied;
+    private long copiedAt;
+    private boolean keyUsed;
     private int range, sort;
     private List<Entry> players; // null while loading
     private final Map<UUID, List<Recent>> histories = new HashMap<>();
@@ -61,9 +72,28 @@ public final class StatsScreen extends ModScreen {
         panelRight = left + panelWidth;
         rowRight = panelRight - SCROLLBAR;
         int half = (panelWidth - 6) / 2;
+        // Three tabs and room for the refresh button, also on the tab without one so they don't jump around.
+        int tab = (panelWidth - 20 - 3 * 4) / 3;
         // The selected tab is the disabled one, like vanilla's tabbed screens.
-        button("Players", b -> showTab(false, null), left, 22, half).active = leaderboard;
-        button("Leaderboard", b -> showTab(true, null), left + half + 6, 22, half - 24).active = !leaderboard;
+        button("Players", b -> showTab(false, null), left, 22, tab).active = leaderboard || walked;
+        button("Leaderboard", b -> showTab(true, null), left + tab + 4, 22, tab).active = !leaderboard;
+        button("Walked past", b -> showWalked(), left + 2 * (tab + 4), 22, tab).active = !walked;
+        listBottom = height - 8;
+        copyButtons.clear();
+        copied = null;
+        if (walked) {
+            listTop = 46;
+            listBottom -= (listBottom - listTop + GAP) % (WALKED_ROW + GAP); // whole rows, so every one has its button
+            for (WalkedPast.Song song : walkedSongs) {
+                Button copy = Button.builder(Component.literal("Copy"), b -> copy(b, song))
+                        .bounds(rowRight - 4 - COPY_WIDTH, listTop, COPY_WIDTH, 20).build();
+                // Drawn by drawWalked, between the row backgrounds and the edges of the list.
+                copyButtons.add(addWidget(copy));
+            }
+            clampScroll();
+            placeCopyButtons();
+            return;
+        }
         refreshButton = button("", b -> refresh(), panelRight - 20, 22, 20);
         refreshButton.setTooltip(Tooltip.create(Component.literal("Refresh")));
         button("Range: " + RANGE_NAMES[range], b -> {
@@ -78,8 +108,53 @@ public final class StatsScreen extends ModScreen {
             rebuildWidgets();
         }, left + half + 6, 46, half);
         listTop = 72;
-        listBottom = height - 8;
         clampScroll();
+    }
+
+    private void showWalked() {
+        walked = true;
+        leaderboard = false;
+        expanded = null;
+        scroll = 0;
+        walkedSongs = WalkedPast.get().songs();
+        rebuildWidgets();
+    }
+
+    private void copy(Button button, WalkedPast.Song song) {
+        minecraft.keyboardHandler.setClipboard(song.artist() + " - " + song.title());
+        if (copied != null) copied.setMessage(Component.literal("Copy"));
+        copied = button;
+        copiedAt = System.currentTimeMillis();
+        button.setMessage(Component.literal("Copied!"));
+    }
+
+    /** Buttons of rows outside the list are hidden, so they can't be clicked through the tabs above it. */
+    private void placeCopyButtons() {
+        for (int i = 0; i < copyButtons.size(); i++) {
+            Button copy = copyButtons.get(i);
+            int y = listTop + i * (WALKED_ROW + GAP) - (int) scroll + (WALKED_ROW - 20) / 2;
+            copy.setY(y);
+            boolean inside = y >= listTop && y + 20 <= listBottom;
+            //#if MC >= 26.4
+            copy.setVisible(inside);
+            //#else
+            copy.visible = inside;
+            //#endif
+        }
+    }
+
+    @Override
+    protected boolean onKey(int key) {
+        // Hidden widgets can't take focus, so show them all while the key moves it; render then scrolls to the focused one.
+        for (Button copy : copyButtons) {
+            //#if MC >= 26.4
+            copy.setVisible(true);
+            //#else
+            copy.visible = true;
+            //#endif
+        }
+        keyUsed = true;
+        return false;
     }
 
     private boolean available() {
@@ -89,7 +164,7 @@ public final class StatsScreen extends ModScreen {
 
     @Override
     public void tick() {
-        if (!available()) return;
+        if (walked || !available()) return;
         long now = System.currentTimeMillis();
         if (players == null && now - summaryAskedAt > RETRY_MS) {
             summaryAskedAt = now;
@@ -136,6 +211,7 @@ public final class StatsScreen extends ModScreen {
     }
 
     private void showTab(boolean leaderboardTab, UUID expand) {
+        walked = false;
         leaderboard = leaderboardTab;
         expanded = expand;
         historyAskedAt = 0;
@@ -184,6 +260,7 @@ public final class StatsScreen extends ModScreen {
     }
 
     private int maxScroll() {
+        if (walked) return Math.max(0, walkedSongs.size() * (WALKED_ROW + GAP) - GAP - (listBottom - listTop));
         if (players == null) return 0;
         int[] tops = tops(rows());
         return Math.max(0, tops[tops.length - 1] - (listBottom - listTop));
@@ -199,9 +276,14 @@ public final class StatsScreen extends ModScreen {
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         //#if MC >= 26.4
         int mouseX = graphics.mouseX(), mouseY = graphics.mouseY();
+        float partialTick = 0; // 26.4 doesn't pass it any more, and nothing there takes it
         //#endif
         super.render(graphics, mouseX, mouseY, partialTick);
         graphics.drawCenteredString(font, title, width / 2, 8, TITLE_COLOR);
+        if (walked) {
+            drawWalked(graphics, mouseX, mouseY, partialTick);
+            return;
+        }
         drawRefreshIcon(graphics);
         String message = !available() ? "This server isn't recording stats."
                 : players == null ? "Loading…"
@@ -223,14 +305,65 @@ public final class StatsScreen extends ModScreen {
             drawRow(graphics, rows.get(i), i, y, hover, rows.get(i).player().equals(self));
         }
         graphics.disableScissor();
+        drawScrollbar(graphics, tops[tops.length - 1]);
+    }
 
-        int content = tops[tops.length - 1], view = listBottom - listTop;
+    private void drawScrollbar(GuiGraphics graphics, int content) {
+        int view = listBottom - listTop;
         if (content > view) {
             int thumb = Math.max(16, view * view / content);
             int thumbY = listTop + (int) ((view - thumb) * scroll / (content - view));
             graphics.fill(rowRight + 2, listTop, panelRight, listBottom, 0x40000000);
             graphics.fill(rowRight + 2, thumbY, panelRight, thumbY + thumb, dragging ? 0xFFDDDDDD : 0xFFA0A0A0);
         }
+    }
+
+    private void drawWalked(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+        if (walkedSongs.isEmpty()) {
+            String[] lines = {"Nothing yet.", "When you see a card above another player,", "the song shows up here."};
+            for (int i = 0; i < lines.length; i++) graphics.drawCenteredString(font, lines[i], width / 2, listTop + 16 + i * LINE, LABEL_COLOR);
+            return;
+        }
+        if (keyUsed) {
+            keyUsed = false;
+            int focused = copyButtons.indexOf(getFocused());
+            if (focused >= 0) {
+                int top = focused * (WALKED_ROW + GAP);
+                scroll = Math.clamp(scroll, top + WALKED_ROW - (listBottom - listTop), top);
+                clampScroll();
+            }
+        }
+        long now = System.currentTimeMillis();
+        if (copied != null && now - copiedAt > COPIED_MS) {
+            copied.setMessage(Component.literal("Copy"));
+            copied = null;
+        }
+        placeCopyButtons();
+        graphics.enableScissor(left, listTop, panelRight, listBottom);
+        for (int i = 0; i < walkedSongs.size(); i++) {
+            int y = listTop + i * (WALKED_ROW + GAP) - (int) scroll;
+            if (y + WALKED_ROW < listTop || y > listBottom) continue;
+            WalkedPast.Song song = walkedSongs.get(i);
+            graphics.fill(left, y, rowRight, y + WALKED_ROW, 0x80000000);
+            CardAssets.Art art = CardAssets.shown(song.artwork(), song.title(), song.artist());
+            if (art.texture != null) {
+                ClientCompat.blitArt(graphics, art.texture, left + 4, y + 3, 22);
+            } else {
+                graphics.fill(left + 4, y + 3, left + 26, y + 25, 0xFF2A2E38);
+            }
+            int x = left + 32, space = rowRight - 4 - COPY_WIDTH - 6 - x;
+            graphics.drawString(font, clip(song.title() + " — " + song.artist(), space), x, y + 5, TITLE_COLOR);
+            graphics.drawString(font, clip(song.name() + " · " + ago(now - song.seen()), space), x, y + 16, MUTED);
+            //#if MC >= 26.4
+            copyButtons.get(i).extractRenderState(graphics);
+            //#elseif MC >= 26.1
+            copyButtons.get(i).extractRenderState(graphics, mouseX, mouseY, partialTick);
+            //#else
+            copyButtons.get(i).render(graphics, mouseX, mouseY, partialTick);
+            //#endif
+        }
+        graphics.disableScissor();
+        drawScrollbar(graphics, walkedSongs.size() * (WALKED_ROW + GAP) - GAP);
     }
 
     private void drawRow(GuiGraphics graphics, Entry entry, int index, int y, boolean hover, boolean self) {
@@ -382,13 +515,13 @@ public final class StatsScreen extends ModScreen {
 
     @Override
     protected boolean onMouseClick(double mouseX, double mouseY, int button) {
-        if (button != 0 || players == null || !available() || mouseY < listTop || mouseY >= listBottom) return false;
+        if (button != 0 || mouseY < listTop || mouseY >= listBottom || !walked && (players == null || !available())) return false;
         if (mouseX >= rowRight + 2 && mouseX < panelRight && maxScroll() > 0) {
             dragging = true;
             dragTo(mouseY);
             return true;
         }
-        if (mouseX < left || mouseX >= rowRight) return false;
+        if (walked || mouseX < left || mouseX >= rowRight) return false;
         List<Entry> rows = rows();
         int[] tops = tops(rows);
         for (int i = 0; i < rows.size(); i++) {
@@ -427,7 +560,7 @@ public final class StatsScreen extends ModScreen {
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
-        scroll -= scrollY * ROW;
+        scroll -= scrollY * (walked ? WALKED_ROW + GAP : ROW);
         clampScroll();
         return true;
     }

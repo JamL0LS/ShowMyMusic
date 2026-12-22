@@ -78,6 +78,7 @@ public final class SelfTest {
             check(Settings.profileName(Settings.profileLink("example", service), service).equals("example"), "profile link round trip: " + service);
         listenBrainzCheck();
         downloadCheck();
+        walkedPastCheck();
         check(CardPainter.scroll(100, 0) == 0 && CardPainter.scroll(100, 3) > 0, "marquee movement and pause");
         BufferedImage cover = new BufferedImage(104,104,BufferedImage.TYPE_INT_ARGB);
         Graphics2D g = cover.createGraphics(); g.setColor(new Color(190,25,65)); g.fillRect(0,0,104,104); g.setColor(Color.WHITE); g.fillRect(0,0,20,20); g.dispose();
@@ -362,6 +363,38 @@ public final class SelfTest {
         check(PlayerStats.load(broken, now).summary(7, now).plays() == 0, "bad artist indexes are dropped, not crashed on");
         packetCheck(ranges, now);
         screenCheck();
+    }
+    private static void walkedPastCheck() throws Exception {
+        var dir = Files.createTempDirectory("smm-walked");
+        var file = dir.resolve("walked.json");
+        var list = dev.listeningtags.client.WalkedPast.load(file);
+        check(list.songs().isEmpty(), "no walked-past file means an empty list");
+        list.save();
+        check(!Files.exists(file), "nothing changed, nothing written");
+        var ada = java.util.UUID.randomUUID();
+        var ben = java.util.UUID.randomUUID();
+        var one = new Track("One", "A", "https://i.scdn.co/image/a", "stats.fm", -1, 0);
+        var two = new Track("Two", "B", "", "stats.fm", -1, 0);
+        list.add(ada, "Ada", one, 1000);
+        list.add(ben, "Ben", one, 2000);
+        list.add(ada, "Ada", two, 3000);
+        check(list.songs().stream().map(s -> s.name() + s.title()).toList().equals(java.util.List.of("AdaTwo", "BenOne", "AdaOne")), "walked past: newest first");
+        list.add(ada, "Ada", one, 4000);
+        check(list.songs().stream().map(s -> s.name() + s.title()).toList().equals(java.util.List.of("AdaOne", "AdaTwo", "BenOne"))
+                && list.songs().get(0).seen() == 4000, "walked past: same player and song moves up with the new time");
+        list.add(ada, "Ada", two, 3999);
+        check(list.songs().get(0).title().equals("One"), "walked past: a song noted less than a second ago is left alone");
+        list.save();
+        check(dev.listeningtags.client.WalkedPast.load(file).songs().equals(list.songs()), "walked past survives save and load");
+        for (int i = 0; i < 60; i++) list.add(ben, "Ben", new Track("Song " + i, "B", "", "stats.fm", -1, 0), 10 + i);
+        check(list.songs().size() == 50 && list.songs().get(0).title().equals("Song 59") && list.songs().get(49).title().equals("Song 10"), "walked past: 50 at most");
+        Files.writeString(file, "[null,{\"player\":\"" + ada + "\",\"name\":\"A\\u00a7cda\",\"title\":\"T\",\"artwork\":\"https://evil.test/x.png\"},{\"title\":\"nobody\"}]");
+        var dirty = dev.listeningtags.client.WalkedPast.load(file).songs();
+        check(dirty.size() == 1 && dirty.get(0).artwork().isEmpty() && dirty.get(0).name().equals("A cda") && dirty.get(0).artist().isEmpty(), "walked past file is cleaned like network data");
+        for (String broken : new String[]{"[{", "", "{}", "[{\"player\":\"not-a-uuid\"}]"}) {
+            Files.writeString(file, broken);
+            check(dev.listeningtags.client.WalkedPast.load(file).songs().isEmpty(), "broken walked-past file means an empty list: " + broken);
+        }
     }
     private static void screenCheck() {
         check(dev.listeningtags.client.StatsScreen.duration(45_150_000).equals("12h 32m") && dev.listeningtags.client.StatsScreen.duration(11_100_000).equals("3h 05m")

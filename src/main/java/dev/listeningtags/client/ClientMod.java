@@ -76,6 +76,7 @@ public final class ClientMod {
     private static Track heldSong = Track.EMPTY;
     private static long heldSongSeenAt;
     private static boolean openRequested, openStatsRequested;
+    private static volatile boolean left;
 
     // First-person popup state.
     private static long popupStartedAt = -1;
@@ -161,12 +162,14 @@ public final class ClientMod {
     }
 
     public static void onLeave() {
-        // Fabric reports a disconnect on the network thread, but textures can only be freed on the render thread.
-        Minecraft mc = Minecraft.getInstance();
-        if (!mc.isSameThread()) {
-            mc.execute(ClientMod::onLeave);
-            return;
-        }
+        // Fabric reports a disconnect on the network thread, and a task queued from there can be dropped by the very
+        // disconnect (Minecraft.disconnect drops all tasks). So only save here, and leave the cleanup to the next tick.
+        WalkedPast.saveIfUsed();
+        left = true;
+    }
+
+    /** Forgets everything about the world we left. On the render thread, since it frees textures. */
+    private static void cleanUp() {
         generation++;
         emptyPolls = 0;
         heldSong = Track.EMPTY;
@@ -218,6 +221,22 @@ public final class ClientMod {
         return state != null && state.current.active() ? state : null;
     }
 
+    /** The song to show next to a name in the player list, or null. */
+    static Track listSong(UUID player) {
+        var self = Minecraft.getInstance().player;
+        boolean own = self != null && self.getUUID().equals(player);
+        CardTransition state = TRACKS.get(player);
+        return state != null && state.current.active() && (own ? settings.showOwn : settings.showOthers) ? state.current : null;
+    }
+
+    /** A card is being drawn: if it's another player's, remember the song for the "Walked past" tab. */
+    private static void walkedPast(VisibleCard card, long now) {
+        Player player = card.player();
+        Track track = card.state().current;
+        if (player == Minecraft.getInstance().player || !track.active()) return;
+        WalkedPast.get().add(player.getUUID(), player.getScoreboardName(), track, now);
+    }
+
     /** Updates our own card and sends the song to the server. */
     private static void publish(Track track) {
         Minecraft mc = Minecraft.getInstance();
@@ -244,6 +263,10 @@ public final class ClientMod {
 
     public static void tick() {
         Minecraft mc = Minecraft.getInstance();
+        if (left) {
+            left = false;
+            cleanUp();
+        }
         if (!mc.options.getCameraType().isFirstPerson() || !settings.showOwn) clearPopup();
         if (openRequested) {
             openRequested = false;
@@ -486,6 +509,7 @@ public final class ClientMod {
             for (int i = visibleCards.size() - 1; i >= 0; i--) {
                 VisibleCard card = visibleCards.get(i);
                 if (card != lookedAt) MusicCardRenderer.draw(card.state(), card.pose(), card.look(), now);
+                walkedPast(card, now); // the looked-at card too, which is drawn after the loop
             }
             if (lookedAt != null) MusicCardRenderer.draw(lookedAt.state(), lookedAt.pose(), lookedAt.look(), now);
         } finally {

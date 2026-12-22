@@ -10,6 +10,8 @@ authors="Show My Music contributors"
 displayURL="https://github.com/JamL0LS/ShowMyMusic"
 ${iconKey}="icon.png"
 description='''Your current song from stats.fm, Last.fm, ListenBrainz or Web Scrobbler above your name, with cover art, cover colors and scrolling text.'''
+[[mixins]]
+config="listeningtags.tab.mixins.json"
 [[dependencies.listeningtags]]
 modId="neoforge"
 type="required"

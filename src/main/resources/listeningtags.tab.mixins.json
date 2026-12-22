@@ -1,0 +1,6 @@
+{
+  "required": false,
+  "package": "dev.listeningtags.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "client": ["PlayerTabOverlayMixin"]
+}

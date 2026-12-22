@@ -16,6 +16,7 @@ Show My Music puts the song you're listening to above your head. Friends see a s
 - When players stand close together, their cards move apart. The card you look at comes to the front.
 - When two people play the same song, both cards get a matching border, thinner if it's only the same artist. If one of them is you, a short message tells you.
 - A small ×3 shows when someone has played the same song three times in a row.
+- The player list (Tab) shows a tiny cover next to everyone who's sharing a song.
 - The text uses the game's font, so it matches your resource pack.
 
 ### Your own song in first person
@@ -30,7 +31,9 @@ Type `/showallmusic` to see what everyone on the server has been listening to. T
 
 The **Leaderboard** tab ranks everyone by listening time, number of different songs, or plays of their favorite artist. The top three get gold, silver and bronze.
 
-You can look at the last week, month, six months, year, or all time. The screen updates while it's open, and there's a refresh button as well.
+The **Walked past** tab lists the last 50 songs you saw on other players' cards, with who played them and when. **Copy** puts the artist and title on your clipboard, so you can paste them into your music app. Only you see this list. It's saved on your computer, so songs from every server end up in it.
+
+On the other two tabs you can look at the last week, month, six months, year, or all time. The screen updates while it's open, and there's a refresh button as well.
 
 A play counts once you've heard about 90% of the song, so skipping through a playlist won't pad your numbers. Last.fm songs count after half the song or 4 minutes, whichever comes first, the same rule Last.fm uses for scrobbles, and ListenBrainz songs count the same way. Skipped songs still show up in your recent songs if you listened for at least 30 seconds. Stats are saved with the world and survive a restart.
 
@@ -111,7 +114,7 @@ Open the settings with `/showmymusic` or from the Mods menu.
 | Command | What it opens |
 | --- | --- |
 | `/showmymusic` | Your settings |
-| `/showallmusic` | Listening stats and leaderboard for the server |
+| `/showallmusic` | Listening stats and leaderboard for the server, and the songs you walked past |
 
 You can bind a key to each one under **Options → Controls → Key Binds → Show My Music**. Both start unbound so they don't clash with other mods.
 
@@ -131,9 +134,14 @@ The server only gets the song title, artist and cover link you're sharing. It ne
 - Cards of players standing close together move apart, and the one you look at comes to the front.
 - Two people on the same song get a matching border on their cards, thinner for the same artist. If one of them is you, a short message tells you.
 - A small ×3 on the card when someone has played the same song three times in a row. The server needs 1.4.9 for this.
+- A **Walked past** tab in `/showallmusic`: the last 50 songs you saw on other players' cards, each with a **Copy** button.
+- Tiny covers in the player list (Tab), next to everyone who's sharing a song.
 
 **Changes**
 - Mostly black, white or grey album covers now give the card their bit of color, if it fills at least 5% of the cover. Before, those cards were plain black, white or grey.
+
+**Fixes**
+- On Fabric, cards and covers from the last server are now always cleared when you leave. Sometimes they weren't.
 
 ### 1.4.8
 
