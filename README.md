@@ -8,16 +8,21 @@ Show My Music puts the song you're listening to above your head. Friends see a s
 
 - Everyone who's sharing gets a card over their head with the cover art, song title and artists.
 - The card fades between the two strongest colors of the album cover and keeps the text readable on top of them.
-- Songs without a cover get their own pixel music disc. The same song has the same disc for everyone.
+- Songs without a cover get their own pixel music disc, which turns like a real record. The same song has the same disc for everyone.
 - Long titles and artist names scroll instead of getting cut off.
-- When the song changes, the cover, text and color fade into the new ones. When music starts, the card slides up into place.
+- When the song changes, the cover turns over like a record sleeve while the text and color fade into the new ones. When music starts, the card slides up into place.
+- Cards have some weight. They lean back when a player runs, dip when they land and swing to a stop. **Card weight** in the settings makes that lighter or heavier, or turns it off.
 - Cards are hidden behind walls, and they respect invisibility, team name tag rules and hidden HUD (F1).
 - Cards stay visible on faraway players, even past the distance where the player model stops being drawn. Far away you only see the cover, closer the title, and up close the progress bar.
 - When players stand close together, their cards move apart. The card you look at comes to the front.
-- When two people play the same song, both cards get a matching border, thinner if it's only the same artist. If one of them is you, a short message tells you.
-- A small ×3 shows when someone has played the same song three times in a row.
-- The player list (Tab) shows a tiny cover next to everyone who's sharing a song.
+- When two people play the same song, a matching border draws itself around both cards and both hop once. It's thinner, without the hop, if it's only the same artist. If one of them is you, a short message tells you.
+- A small ×3 shows when someone has played the same song three times in a row. The number rolls over when it goes up.
+- When someone skips to another part of a song, the progress bar glides there.
+- The player list (Tab) shows a tiny cover next to everyone who's sharing a song. It turns over when their song changes.
+- Parrots dance next to players with music on, like they do near a jukebox.
 - The text uses the game's font, so it matches your resource pack.
+
+Don't like things moving? Turn off **View Bobbing** in Minecraft's own settings and the covers, discs, borders, numbers, progress bar and leaderboard change without moving. Card weight has its own setting.
 
 ### Your own song in first person
 
@@ -29,7 +34,7 @@ The popup comes in small, normal and large. To move it, click **Adjust Popup Pos
 
 Type `/showallmusic` to see what everyone on the server has been listening to. The **Players** tab lists everyone who's been listening, online players first. Click a name to see how long they've listened, how many songs they've played, their most played artist, and their recent songs with covers.
 
-The **Leaderboard** tab ranks everyone by listening time, number of different songs, or plays of their favorite artist. The top three get gold, silver and bronze.
+The **Leaderboard** tab ranks everyone by listening time, number of different songs, or plays of their favorite artist. The top three get gold, silver and bronze. Rows glide to their new place when the order changes.
 
 The **Walked past** tab lists the last 50 songs you saw on other players' cards, with who played them and when. **Copy** puts the artist and title on your clipboard, so you can paste them into your music app. Only you see this list. It's saved on your computer, so songs from every server end up in it.
 
@@ -105,9 +110,10 @@ Open the settings with `/showmymusic` or from the Mods menu.
 - **Show my card:** your popup in first person and your card in third person
 - **Keep popup on screen:** keep the popup up instead of hiding it after 10 seconds
 - **Popup size:** small, normal or large
-- **Adjust Popup Position:** drag the popup where you want it
 - **Other players' cards:** turn off the cards above everyone else
 - **Card view distance:** how far away other players' cards show up
+- **Card weight:** how much the cards above players lean and swing when they move: off, light, normal or heavy
+- **Adjust Popup Position:** drag the popup where you want it
 
 ## Commands and keys
 
@@ -136,6 +142,12 @@ The server only gets the song title, artist and cover link you're sharing. It ne
 - A small ×3 on the card when someone has played the same song three times in a row. The server needs 1.4.9 for this.
 - A **Walked past** tab in `/showallmusic`: the last 50 songs you saw on other players' cards, each with a **Copy** button.
 - Tiny covers in the player list (Tab), next to everyone who's sharing a song.
+- Cards have weight: they lean back when a player runs, dip when they land and swing to a stop. The new **Card weight** setting has Off, Light, Normal and Heavy, and starts on Normal.
+- Covers turn over like a record sleeve when the song changes, on cards, in the popup and in the player list. Music discs turn like a record.
+- When two people land on the same song, the border draws itself and both cards hop once. The ×3 rolls over when it goes up, and the progress bar glides after a skip.
+- Leaderboard rows glide to their new place when the order changes.
+- Parrots dance next to players with music on.
+- Turning off **View Bobbing** in Minecraft's settings turns off these animations, except card weight and the parrots.
 
 **Changes**
 - Mostly black, white or grey album covers now give the card their bit of color, if it fills at least 5% of the cover. Before, those cards were plain black, white or grey.
@@ -143,6 +155,7 @@ The server only gets the song title, artist and cover link you're sharing. It ne
 
 **Fixes**
 - On Fabric, cards and covers from the last server are now always cleared when you leave. Sometimes they weren't.
+- On 1.21.1 to 1.21.10, the first click on **Music service**, **Popup size** or **Card view distance** now goes to the next choice. It used to jump to the second one in the list.
 
 ### 1.4.8
 
