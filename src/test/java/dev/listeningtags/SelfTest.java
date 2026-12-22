@@ -131,6 +131,7 @@ public final class SelfTest {
         check(CardPainter.popupSlide(225, true) == 0.5f && CardPainter.popupSlide(60000, true) == 1,
                 "always-show popup slides in and stays visible past the normal timeout");
         clipCheck();
+        webScrobblerCheck();
         float card = 40;
         check(CardPainter.popupTop(300, card, 0) == 8 && CardPainter.popupTop(300, card, 100) == 300 - card - 8, "popup stays inside the screen");
         check(Math.abs(CardPainter.popupPosition(300, card, CardPainter.popupTop(300, card, 37)) - 37) < 0.01f, "popup position round trip");
@@ -465,6 +466,102 @@ public final class SelfTest {
         check(fresh.players.size() == 1, "old stats file not imported twice");
     }
     //#endif
+
+    /** The wiki's example request (https://github.com/web-scrobbler/web-scrobbler/wiki/Webhook-API), cut to what's read. */
+    private static String webhook(String event, long time) {
+        return "{\"eventName\":\"" + event + "\",\"time\":" + time + ",\"data\":{\"song\":{"
+                + "\"parsed\":{\"track\":\"Stand By Me\",\"artist\":\"ヤユヨ\",\"duration\":283,\"currentTime\":2,\"isPlaying\":true,\"trackArt\":null},"
+                + "\"processed\":{\"track\":\"Stand By Me\",\"artist\":\"ヤユヨ\",\"duration\":283},"
+                + "\"metadata\":{\"trackArtUrl\":\"https://coverartarchive.org/release/da3ec572-fb09-4424-8c9c-858dfde2c3d3/front-500\"}}}}";
+    }
+
+    private static void webScrobblerCheck() throws Exception {
+        int port = WebScrobbler.listen(0);
+        check(!WebScrobbler.current(0).active(), "nothing before the first webhook");
+        check(WebScrobbler.receive(webhook("nowplaying", 100), 1000), "nowplaying changes the song");
+        Track song = WebScrobbler.current(4000);
+        check(song.equals(new Track("Stand By Me", "ヤユヨ", "https://coverartarchive.org/release/da3ec572-fb09-4424-8c9c-858dfde2c3d3/front-500",
+                "Web Scrobbler", 5000, 283_000)), "the wiki's example: " + song);
+        check(!WebScrobbler.receive(webhook("scrobble", 200), 5000) && !WebScrobbler.receive(webhook("loved", 200), 5000)
+                && WebScrobbler.current(5000).active(), "scrobble and loved change nothing");
+        check(WebScrobbler.receive(webhook("paused", 300), 6000) && !WebScrobbler.current(6000).active(), "paused");
+        check(!WebScrobbler.receive(webhook("nowplaying", 250), 7000) && !WebScrobbler.current(7000).active(), "an older request arriving late is ignored");
+        check(WebScrobbler.receive(webhook("resumedplaying", 400), 8000) && WebScrobbler.current(8000).progress() == 2000, "resumed");
+        check(WebScrobbler.current(8000 + 285_000).progress() == 283_000 && !WebScrobbler.current(8000 + 287_000).active(),
+                "gone a few seconds after the song's length");
+
+        java.util.function.BiFunction<String, Integer, String> inTab = (body, tab) -> body.replace("\"parsed\"", "\"controllerTabId\":" + tab + ",\"parsed\"");
+        WebScrobbler.receive(inTab.apply(webhook("nowplaying", 500), 1), 0);
+        check(!WebScrobbler.receive(inTab.apply(webhook("paused", 600), 2), 0) && WebScrobbler.current(0).active(), "another tab's pause is ignored");
+        check(!WebScrobbler.receive(inTab.apply(webhook("nowplaying", 600).replace("\"isPlaying\":true", "\"isPlaying\":false"), 2), 0)
+                && WebScrobbler.current(0).active(), "nor does another tab's already paused song replace it");
+        check(WebScrobbler.receive(inTab.apply(webhook("paused", 600), 1), 0) && !WebScrobbler.current(0).active(), "the same tab's pause counts");
+        WebScrobbler.receive(webhook("nowplaying", 600).replace("\"isPlaying\":true", "\"isPlaying\":false").replace("Stand By Me", "Held"), 0);
+        check(!WebScrobbler.current(0).active(), "a nowplaying that is already paused shows nothing");
+        check(WebScrobbler.rememberedTitle().equals("Held"), "but the song is remembered");
+        WebScrobbler.receive(webhook("nowplaying", 700).replace("\"isPlaying\":true,", ""), 0);
+        check(WebScrobbler.current(0).active(), "a missing isPlaying counts as playing");
+
+        // Missing and null fields, and parsed data where processed has none.
+        WebScrobbler.receive("{\"eventName\":\"nowplaying\",\"data\":{\"song\":{\"parsed\":{\"track\":\"T\",\"artist\":\"A\",\"duration\":null,"
+                + "\"currentTime\":null,\"trackArt\":\"https://resources.tidal.com/images/a.jpg\"},\"processed\":{\"track\":null},\"metadata\":{}}}}", 0);
+        check(WebScrobbler.current(599_000).equals(new Track("T", "A", "https://resources.tidal.com/images/a.jpg", "Web Scrobbler", -1, 0))
+                && !WebScrobbler.current(601_000).active(), "no length or position: kept for ten minutes, no progress bar");
+        WebScrobbler.receive("{\"eventName\":\"nowplaying\",\"data\":{\"song\":{\"parsed\":{\"track\":\"Raw\",\"artist\":\"A\",\"duration\":100,"
+                + "\"trackArt\":\"https://i.ytimg.com/vi/x/hq.jpg\"},\"processed\":{\"track\":\"Fixed\",\"duration\":200.5}}}}", 0);
+        Track fixed = WebScrobbler.current(1000);
+        check(fixed.title().equals("Fixed") && fixed.duration() == 200_500 && fixed.progress() == -1 && fixed.artwork().isEmpty(),
+                "processed wins, and covers anyone can upload are left out: " + fixed);
+        check(!WebScrobbler.current(206_000).active(), "without a position the length counts from when it arrived");
+
+        var client = java.net.http.HttpClient.newHttpClient();
+        java.util.function.BiFunction<String, String, Integer> post = (origin, body) -> {
+            var request = java.net.http.HttpRequest.newBuilder(java.net.URI.create("http://localhost:" + port))
+                    .timeout(java.time.Duration.ofSeconds(10)).header("Content-Type", "application/json")
+                    .POST(java.net.http.HttpRequest.BodyPublishers.ofString(body));
+            if (origin != null) request.header("Origin", origin);
+            try {
+                return client.send(request.build(), java.net.http.HttpResponse.BodyHandlers.discarding()).statusCode();
+            } catch (Exception e) {
+                throw new AssertionError(e);
+            }
+        };
+        var changes = new java.util.concurrent.atomic.AtomicInteger();
+        WebScrobbler.onChange = changes::incrementAndGet;
+        for (String origin : new String[] {null, "chrome-extension://abc", "moz-extension://abc"})
+            check(post.apply(origin, webhook("nowplaying", 900)) == 200, "good webhook from " + origin);
+        check(post.apply(null, " ".repeat(200 * 1024) + webhook("scrobble", 900)) == 200, "200 for a big scrobble from the cache");
+        check(post.apply(null, webhook("loved", 1000)) == 200 && post.apply(null, webhook("scrobble", 1000)) == 200, "200 for loved and scrobble");
+        for (String origin : new String[] {"https://example.com", "http://localhost:8080", "null"})
+            check(post.apply(origin, webhook("paused", 1100)) == 403, "websites are refused: " + origin);
+        check(WebScrobbler.current(System.currentTimeMillis()).active(), "a refused request changes nothing");
+        check(post.apply(null, " ".repeat(1025 * 1024) + webhook("paused", 1100)) == 413
+                && WebScrobbler.current(System.currentTimeMillis()).active(), "a too large body is refused");
+        for (String broken : new String[] {"{", "[]", "", "[".repeat(60_000), "{\"eventName\":\"nowplaying\",\"data\":7}",
+                "{\"eventName\":\"nowplaying\",\"data\":{\"song\":{\"parsed\":{\"duration\":\"x\"}}}}"})
+            check(post.apply(null, broken) == 200, "broken request is still answered");
+        check(post.apply(null, webhook("paused", 1200)) == 200 && !WebScrobbler.current(System.currentTimeMillis()).active(),
+                "the listener survives broken requests");
+        Thread.sleep(200); // onChange runs after the answer is sent
+        check(changes.get() == 4, "only changes ask for a new poll: " + changes.get());
+
+        var preflight = client.send(java.net.http.HttpRequest.newBuilder(java.net.URI.create("http://127.0.0.1:" + port))
+                .method("OPTIONS", java.net.http.HttpRequest.BodyPublishers.noBody()).header("Origin", "chrome-extension://abc").build(),
+                java.net.http.HttpResponse.BodyHandlers.discarding());
+        check(preflight.statusCode() == 200 && preflight.headers().firstValue("Access-Control-Allow-Origin").orElse("").equals("chrome-extension://abc"),
+                "preflight for extensions");
+
+        // A client that never finishes its request is cut off.
+        try (var slow = new java.net.Socket("127.0.0.1", port)) {
+            slow.getOutputStream().write("POST / HTTP/1.1\r\nHost: x\r\nContent-Length: 10\r\n\r\n".getBytes());
+            slow.setSoTimeout(9000);
+            check(slow.getInputStream().read() == -1, "slow requests time out");
+        }
+        WebScrobbler.close();
+        try (var probe = new java.net.ServerSocket(port, 1, java.net.InetAddress.getByName("127.0.0.1"))) {
+            check(probe.isBound(), "close frees the port");
+        }
+    }
 
     private static void clipCheck() {
         float[][] result = new float[4][4];

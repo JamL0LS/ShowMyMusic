@@ -1,17 +1,21 @@
 # Show My Music
 
-Show My Music puts the song you're listening to above your head. Friends see a small card with the album cover, song and artist, and it updates when your song changes. It works with stats.fm, Last.fm and ListenBrainz. On a server it also keeps track of what everyone has been playing, so you can see who listens the most.
+Show My Music puts the song you're listening to above your head. Friends see a small card with the album cover, song and artist, and it updates when your song changes. It works with stats.fm, Last.fm, ListenBrainz and the Web Scrobbler browser extension. On a server it also keeps track of what everyone has been playing, so you can see who listens the most.
 
 ## What it does
 
 ### Song cards above players
 
 - Everyone who's sharing gets a card over their head with the cover art, song title and artists.
-- The card picks its color from the album cover and keeps the text readable on top of it.
+- The card fades between the two strongest colors of the album cover and keeps the text readable on top of them.
+- Songs without a cover get their own pixel music disc. The same song has the same disc for everyone.
 - Long titles and artist names scroll instead of getting cut off.
 - When the song changes, the cover, text and color fade into the new ones. When music starts, the card slides up into place.
 - Cards are hidden behind walls, and they respect invisibility, team name tag rules and hidden HUD (F1).
-- Cards stay visible on faraway players, even past the distance where the player model stops being drawn.
+- Cards stay visible on faraway players, even past the distance where the player model stops being drawn. Far away you only see the cover, closer the title, and up close the progress bar.
+- When players stand close together, their cards move apart. The card you look at comes to the front.
+- When two people play the same song, both cards get a matching border, thinner if it's only the same artist. If one of them is you, a short message tells you.
+- A small ×3 shows when someone has played the same song three times in a row.
 - The text uses the game's font, so it matches your resource pack.
 
 ### Your own song in first person
@@ -30,9 +34,9 @@ You can look at the last week, month, six months, year, or all time. The screen 
 
 A play counts once you've heard about 90% of the song, so skipping through a playlist won't pad your numbers. Last.fm songs count after half the song or 4 minutes, whichever comes first, the same rule Last.fm uses for scrobbles, and ListenBrainz songs count the same way. Skipped songs still show up in your recent songs if you listened for at least 30 seconds. Stats are saved with the world and survive a restart.
 
-## stats.fm, Last.fm or ListenBrainz?
+## Which music service?
 
-All three work, but use stats.fm if you can. It tells the mod exactly where you are in a song, which means:
+Use stats.fm if you can. It tells the mod exactly where you are in a song, which means:
 
 - your card shows a progress bar with the time
 - songs appear on your card sooner
@@ -40,7 +44,7 @@ All three work, but use stats.fm if you can. It tells the mod exactly where you 
 
 Last.fm only reports what you're playing, not how far in you are. Last.fm cards have no progress bar, and play counts are more of an estimate. Last.fm also keeps showing a song as playing until it would have ended, even after you pause or stop, so your card can stay up for a bit after the music stops. If Last.fm doesn't know the song's length, your card stays up for a minute after Last.fm stops showing it.
 
-ListenBrainz works much like Last.fm: no progress bar, and a song stays up until it would have ended, or for ten minutes if your music app didn't send its length. Covers only show when your music app sends ListenBrainz the album's MusicBrainz ID. Navidrome does; many others don't, and those songs get a music note instead. ListenBrainz also sometimes turns apps away with a browser check. The mod keeps your song up and tries again, but a song change can show up late when that happens.
+ListenBrainz works much like Last.fm: no progress bar, and a song stays up until it would have ended, or for ten minutes if your music app didn't send its length. Covers only show when your music app sends ListenBrainz the album's MusicBrainz ID. Navidrome does; many others don't, and those songs get a music disc instead. ListenBrainz also sometimes turns apps away with a browser check. The mod keeps your song up and tries again, but a song change can show up late when that happens.
 
 To use stats.fm, paste your profile link (like `https://stats.fm/yourname`). Turn on **Currently Playing** in your stats.fm privacy settings, and make sure your music app is synced with stats.fm.
 
@@ -50,12 +54,23 @@ To use ListenBrainz, paste your profile link or just your username. Your music a
 
 None of them need an API key or password.
 
+### Music in your browser: Web Scrobbler
+
+If you listen in a browser (YouTube Music, TIDAL, SoundCloud and many more), the free [Web Scrobbler](https://web-scrobbler.com/) extension can send your songs straight to the mod. You need no account, your card changes almost at once, and it has a progress bar. The browser has to run on the same computer as the game.
+
+1. Type `/showmymusic`, set **Music service** to **Web Scrobbler** and click **Save & connect**. Then click the address to copy it.
+2. Open the options of the Web Scrobbler extension and go to **Accounts**, then **Webhook**.
+3. Type any name, paste the address as **API URL** and click **Add Webhook**.
+4. Play a song. If one was already playing, pause it and play it again.
+
+If you skip to another part of a song, the progress bar is off until you pause and play again. Covers that only come from YouTube aren't shown, so those songs get a music disc.
+
 ### Not on Spotify?
 
-stats.fm's live song only works with Spotify. For other apps, pick Last.fm in the mod and get your app to send what you're playing to Last.fm (or use ListenBrainz the same way, if your app supports it):
+stats.fm's live song only works with Spotify. If you listen in a browser, use Web Scrobbler as described above. For other apps, pick Last.fm in the mod and get your app to send what you're playing to Last.fm (or use ListenBrainz the same way, if your app supports it):
 
 - **TIDAL:** turn on Last.fm scrobbling in TIDAL's settings.
-- **YouTube Music:** it can't do this on its own. Use the free [Web Scrobbler](https://web-scrobbler.com/) browser extension on desktop, or [Pano Scrobbler](https://github.com/kawaiiDango/pano-scrobbler) on Android.
+- **YouTube Music:** it can't do this on its own. Use Web Scrobbler in a browser, or [Pano Scrobbler](https://github.com/kawaiiDango/pano-scrobbler) on Android.
 - **Apple Music, Deezer, SoundCloud and others:** use the app's own Last.fm option if it has one, or one of the scrobblers above.
 
 Once your Last.fm profile shows the song as "Scrobbling now", the mod will pick it up.
@@ -71,7 +86,7 @@ Each Minecraft version has its own jar, named like `show-my-music-fabric-1.21.4-
 ## Getting started
 
 1. In a world, type `/showmymusic`.
-2. On the **Music Account** tab, pick stats.fm, Last.fm or ListenBrainz, paste your profile link, and click **Save & connect**.
+2. On the **Music Account** tab, pick stats.fm, Last.fm or ListenBrainz, paste your profile link, and click **Save & connect**. For Web Scrobbler, see the steps above.
 3. Play some music. Your card should show up within a few seconds.
 
 ## Settings
@@ -79,8 +94,8 @@ Each Minecraft version has its own jar, named like `show-my-music-fabric-1.21.4-
 Open the settings with `/showmymusic` or from the Mods menu.
 
 **Music Account**
-- **Music service:** stats.fm, Last.fm or ListenBrainz
-- **Profile link:** your profile on that service
+- **Music service:** stats.fm, Last.fm, ListenBrainz or Web Scrobbler
+- **Profile link:** your profile on that service (Web Scrobbler shows an address to copy instead)
 - **Share my music:** turn it off to stop sending your song to the server
 
 **Display**
@@ -102,7 +117,7 @@ You can bind a key to each one under **Options → Controls → Key Binds → Sh
 
 ## Privacy
 
-The server only gets the song title, artist and cover link you're sharing. It never sees your password or your username on any music service. If you use Last.fm, the mod sends your Last.fm username to a small lookup server run for this mod, which asks Last.fm what you're playing. Your stats.fm or ListenBrainz username only goes to that service. Turn off **Share my music** and nothing is sent. Your card is also cleared when you leave the server.
+The server only gets the song title, artist and cover link you're sharing. It never sees your password or your username on any music service. If you use Last.fm, the mod sends your Last.fm username to a small lookup server run for this mod, which asks Last.fm what you're playing. Your stats.fm or ListenBrainz username only goes to that service. With Web Scrobbler, the mod listens for songs on your own computer only, and only while that service is chosen and sharing is on; websites can't send it anything. Turn off **Share my music** and nothing is sent. Your card is also cleared when you leave the server.
 
 ## Changelog
 
@@ -111,6 +126,11 @@ The server only gets the song title, artist and cover link you're sharing. It ne
 **New**
 - Two-color cards. The card now fades between the two strongest colors of the cover. Covers with only one strong color look like before.
 - Songs without a cover get their own pixel music disc instead of a grey card with a music note. The same song has the same disc for every player.
+- Web Scrobbler. Songs you play in a browser (YouTube Music, TIDAL and many more) can go straight from the free Web Scrobbler extension to the mod, with no account. The README shows how to set it up.
+- Cards change with distance: far away only the cover, closer the title, up close the progress bar.
+- Cards of players standing close together move apart, and the one you look at comes to the front.
+- Two people on the same song get a matching border on their cards, thinner for the same artist. If one of them is you, a short message tells you.
+- A small ×3 on the card when someone has played the same song three times in a row. The server needs 1.4.9 for this.
 
 **Changes**
 - Mostly black, white or grey album covers now give the card their bit of color, if it fills at least 5% of the cover. Before, those cards were plain black, white or grey.

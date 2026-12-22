@@ -3,7 +3,7 @@
   "id": "listeningtags",
   "version": "${version}",
   "name": "Show My Music",
-  "description": "Your current stats.fm, Last.fm or ListenBrainz song above your name, with cover art, cover colors and scrolling text.",
+  "description": "Your current song from stats.fm, Last.fm, ListenBrainz or Web Scrobbler above your name, with cover art, cover colors and scrolling text.",
   "authors": ["Show My Music contributors"],
   "contact": {
     "homepage": "https://github.com/JamL0LS/ShowMyMusic",

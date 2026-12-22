@@ -11,15 +11,16 @@ public record Track(String title, String artist, String artwork, String service,
     public static final String STATS_FM = "stats.fm";
     public static final String LAST_FM = "Last.fm";
     public static final String LISTENBRAINZ = "ListenBrainz";
+    public static final String WEB_SCROBBLER = "Web Scrobbler";
     /** Every supported service. The names are also sent with each song, 16 characters at most. */
-    public static final List<String> SERVICES = List.of(STATS_FM, LAST_FM, LISTENBRAINZ);
+    public static final List<String> SERVICES = List.of(STATS_FM, LAST_FM, LISTENBRAINZ, WEB_SCROBBLER);
     public static final Track EMPTY = new Track("", "", "", "", -1, 0);
 
     private static final long ONE_DAY_MS = 86_400_000;
     private static final List<String> ARTWORK_HOSTS = List.of(
             "lastfm.freetls.fastly.net", "lastfm-img2.akamaized.net",
             "i.scdn.co", "image-cdn-ak.spotifycdn.com", "image-cdn-fa.spotifycdn.com",
-            "mzstatic.com", "cdn.stats.fm", "coverartarchive.org");
+            "mzstatic.com", "cdn.stats.fm", "coverartarchive.org", "resources.tidal.com");
 
     /** For a single artist string (Last.fm), the whole string is the main artist. */
     public Track(String title, String artist, String artwork, String service, long progress, long duration) {

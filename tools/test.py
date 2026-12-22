@@ -2,7 +2,7 @@
 """In-game test of the finished mod jar: launches the real game on a virtual display, plays pretend songs from a local
 fake music service and checks the screen by itself. Writes build/test-report/ (read by tools/release.py).
 
-  python3 tools/test.py fabric-1.21.1 neoforge-1.21.1 [--jobs 2] [--service Last.fm]
+  python3 tools/test.py fabric-1.21.1 neoforge-1.21.1 [--jobs 2] [--service "Web Scrobbler"]
   python3 tools/test.py --all
   python3 tools/test.py fabric-1.21.1 --live Last.fm username
 """
@@ -23,6 +23,7 @@ import sys
 import threading
 import time
 import traceback
+import urllib.request
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -32,7 +33,7 @@ from PIL import Image, ImageDraw, ImageGrab
 
 ROOT = Path(__file__).resolve().parent.parent
 REPORT = ROOT / "build" / "test-report"
-SERVICES = ["stats.fm", "Last.fm", "ListenBrainz"]
+SERVICES = ["stats.fm", "Last.fm", "ListenBrainz", "Web Scrobbler"]
 GUI, GW, GH = 2, 640, 360  # GUI scale 2 on a 1280x720 window
 TOKEN = uuid.uuid4().hex  # every process we start carries TOKEN-<target>, so cleanup finds them by it
 LABEL, TITLE, GOOD = (0xCD, 0xD2, 0xE2), (255, 255, 255), (0x92, 0xDB, 0xAF)
@@ -73,16 +74,50 @@ class Service:
         self.server.daemon_threads = True
         self.url = "http://127.0.0.1:%d" % self.server.server_address[1]
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        # Web Scrobbler is the other way round: the game listens and is told what plays. A free port for each game.
+        self.port, self.closed = None, False
+        if kind == "Web Scrobbler":
+            with socket.socket() as s:
+                s.bind(("127.0.0.1", 0))
+                self.port = s.getsockname()[1]
+            threading.Thread(target=self.repeat, daemon=True).start()
 
     def play(self, song):
         with self.lock:
             self.song, self.t0 = song, time.time()
+        self.post("nowplaying", song)
 
     def stop(self):
         with self.lock:
-            self.song = None
+            song, self.song = self.song, None
+        self.post("paused", song)
+
+    def repeat(self):
+        """The extension sends nowplaying again each time a song on repeat starts over."""
+        while not self.closed:
+            time.sleep(0.2)
+            with self.lock:
+                again = self.song and time.time() - self.t0 >= self.song["ms"] / 1000
+                if again:
+                    self.t0, song = time.time(), self.song
+            if again:
+                self.post("nowplaying", song)
+
+    def post(self, event, song):
+        """The extension's webhook request, if the game is the one listening."""
+        if not self.port or not song:
+            return
+        data = {"parsed": {"track": song["title"], "artist": song["artist"], "duration": song["ms"] / 1000, "currentTime": 0},
+                "processed": {}, "metadata": {"trackArtUrl": "https://resources.tidal.com/image/%s.png" % song["key"]}}
+        request = urllib.request.Request("http://127.0.0.1:%d" % self.port, headers={"Content-Type": "application/json"},
+                                         data=json.dumps({"eventName": event, "time": int(time.time() * 1000), "data": {"song": data}}).encode())
+        try:
+            urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request, timeout=5).close()
+        except OSError as e:
+            log("  webhook %s failed: %s" % (event, e))
 
     def close(self):
+        self.closed = True
         self.server.shutdown()
         self.server.server_close()
 
@@ -560,6 +595,8 @@ def run_target(target, service_name, live=None):
         jvm = ["-Dshowmymusic.testWorld=true", "-Xlog:class+load:file=%s" % classload]
         if not live:
             jvm.append("-Dshowmymusic.testService=" + svc.url)
+        if svc.port:
+            jvm.append("-Dshowmymusic.testPort=%d" % svc.port)
         latest = run / "logs" / "latest.log"
         proc, glog = launch(target, display, jvm, run, latest)
         if not jar.exists():
@@ -703,7 +740,7 @@ def scenario(screen, svc, run, out, checks, save, joined, entry, jar, latest, cl
         missing = []
         if text_pixels(a, (400, 10, 880, 36), TITLE) < 30:
             missing.append("title")
-        for i, label in enumerate(("Music service", "Profile link", "Share my music")):
+        for i, label in enumerate(("Music service", "Webhook address" if svc.kind == "Web Scrobbler" else "Profile link", "Share my music")):
             y = 50 + i * 26
             if text_pixels(a, ((left + 4) * GUI, (y + 6) * GUI, (left + 120) * GUI, (y + 18) * GUI), LABEL) < 15:
                 missing.append("label " + label)
@@ -987,7 +1024,7 @@ def main():
         with cf.ThreadPoolExecutor(max(1, args.jobs)) as pool:
             futures = {}
             for i, t in enumerate(targets):
-                service = args.service or SERVICES[i % 3]
+                service = args.service or SERVICES[i % len(SERVICES)]
                 futures[pool.submit(run_target, t, service, args.live)] = t
             for f in cf.as_completed(futures):
                 t, entry = futures[f], f.result()

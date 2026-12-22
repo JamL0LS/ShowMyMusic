@@ -3,9 +3,11 @@ package dev.listeningtags.client;
 import static dev.listeningtags.Track.LAST_FM;
 import static dev.listeningtags.Track.LISTENBRAINZ;
 import static dev.listeningtags.Track.STATS_FM;
+import static dev.listeningtags.Track.WEB_SCROBBLER;
 import static dev.listeningtags.client.Settings.profileLink;
 
 import dev.listeningtags.Track;
+import dev.listeningtags.WebScrobbler;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
@@ -75,21 +77,29 @@ public final class ConfigScreen extends ModScreen {
     }
 
     private void initAccount(int half) {
-        addRenderableWidget(ClientCompat.cycle(Component::literal, service).withValues(STATS_FM, LAST_FM, LISTENBRAINZ)
+        addRenderableWidget(ClientCompat.cycle(Component::literal, service).withValues(STATS_FM, LAST_FM, LISTENBRAINZ, WEB_SCROBBLER)
                 .displayOnlyValue().create(controlX, row("Music service"), controlWidth, 20, Component.literal("Music service"),
                         (button, value) -> {
                             service = value;
                             rebuildWidgets();
                         }));
 
-        EditBox profile = new EditBox(font, controlX, row("Profile link"), controlWidth, 20, Component.literal("Profile link"));
-        profile.setMaxLength(500); // a ListenBrainz name with other letters gets long once it's encoded in the link
-        profile.setValue(profileText);
-        profile.setHint(Component.literal(service.equals(STATS_FM) ? "stats.fm/yourname"
-                : service.equals(LAST_FM) ? "last.fm/user/yourname" : "listenbrainz.org/user/yourname"));
-        profile.setResponder(value -> profileText = value);
-        addRenderableWidget(profile);
-        setInitialFocus(profile);
+        if (service.equals(WEB_SCROBBLER)) {
+            button(WebScrobbler.ADDRESS, b -> {
+                minecraft.keyboardHandler.setClipboard(WebScrobbler.ADDRESS);
+                b.setMessage(Component.literal("Copied!"));
+            }, controlX, row("Webhook address"), controlWidth)
+                    .setTooltip(Tooltip.create(Component.literal("Click to copy.")));
+        } else {
+            EditBox profile = new EditBox(font, controlX, row("Profile link"), controlWidth, 20, Component.literal("Profile link"));
+            profile.setMaxLength(500); // a ListenBrainz name with other letters gets long once it's encoded in the link
+            profile.setValue(profileText);
+            profile.setHint(Component.literal(service.equals(STATS_FM) ? "stats.fm/yourname"
+                    : service.equals(LAST_FM) ? "last.fm/user/yourname" : "listenbrainz.org/user/yourname"));
+            profile.setResponder(value -> profileText = value);
+            addRenderableWidget(profile);
+            setInitialFocus(profile);
+        }
 
         addRenderableWidget(CycleButton.onOffBuilder(sharing).displayOnlyValue()
                 .withTooltip(value -> Tooltip.create(Component.literal("Turn off to stop sending your song to the server.")))
@@ -146,7 +156,9 @@ public final class ConfigScreen extends ModScreen {
         if (!changed) return true;
         try {
             // An empty profile is allowed so players can close the screen without connecting yet.
-            String name = profileText.isBlank() ? "" : Settings.profileName(profileText, service);
+            // Web Scrobbler has no profile field, so the other services' name is left alone.
+            String name = service.equals(WEB_SCROBBLER) ? settings.profile
+                    : profileText.isBlank() ? "" : Settings.profileName(profileText, service);
             if (!ClientMod.update(next -> {
                 next.service = service;
                 next.profile = name;
@@ -196,7 +208,9 @@ public final class ConfigScreen extends ModScreen {
             return;
         }
 
-        String help = service.equals(STATS_FM)
+        String help = service.equals(WEB_SCROBBLER)
+                ? "In Web Scrobbler's options, under Accounts > Webhook, paste this as API URL and click Add Webhook."
+                : service.equals(STATS_FM)
                 ? "Turn on Currently Playing in your stats.fm privacy settings, and keep your music app synced with stats.fm."
                 : "Just your " + service + " username is needed. Your music app has to send Now Playing to " + service + ".";
         // Line by line, because older versions draw wrapped text without a shadow and it's hard to read against the sky.
@@ -207,7 +221,7 @@ public final class ConfigScreen extends ModScreen {
         }
 
         boolean relay = ClientMod.relayAvailable();
-        boolean sharingSong = ClientMod.settings.enabled && !ClientMod.settings.profile.isBlank();
+        boolean sharingSong = ClientMod.settings.enabled && ClientMod.settings.ready();
         String server = !relay ? "● This server doesn't have Show My Music, so only you see your card"
                 : sharingSong ? "● Connected — other players can see your song"
                 : "● Not sharing — other players can't see your song";

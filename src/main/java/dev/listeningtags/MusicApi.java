@@ -3,6 +3,7 @@ package dev.listeningtags;
 import static dev.listeningtags.Track.LAST_FM;
 import static dev.listeningtags.Track.LISTENBRAINZ;
 import static dev.listeningtags.Track.STATS_FM;
+import static dev.listeningtags.Track.WEB_SCROBBLER;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
@@ -26,7 +27,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 
-/** Fetches the current song from stats.fm, Last.fm or ListenBrainz. */
+/** Fetches the current song from stats.fm, Last.fm, ListenBrainz or the Web Scrobbler extension. */
 public final class MusicApi {
     private static final HttpClient HTTP = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(8)).build();
     private static final Properties BUILD = loadBuildProperties();
@@ -94,7 +95,7 @@ public final class MusicApi {
     }
 
     public static long pollInterval(String service) {
-        return STATS_FM.equals(service) ? 3000 : 10000;
+        return STATS_FM.equals(service) || WEB_SCROBBLER.equals(service) ? 3000 : 10000;
     }
 
     public static Track fetch(String service, String profile) throws IOException, InterruptedException {
@@ -102,6 +103,10 @@ public final class MusicApi {
             JsonObject json = fetchJson("https://api.stats.fm/api/v1/users/" + encode(profile) + "/streams/current");
             if (json.has("error")) throw new IOException(service + ": " + text(json, "message"));
             return stats(json).sanitized();
+        }
+        if (WEB_SCROBBLER.equals(service)) {
+            WebScrobbler.listen();
+            return WebScrobbler.current(System.currentTimeMillis());
         }
         if (LISTENBRAINZ.equals(service)) {
             return listenBrainz(fetchJson("https://api.listenbrainz.org/1/user/" + encode(profile) + "/playing-now")).sanitized();
@@ -282,8 +287,8 @@ public final class MusicApi {
         return URLEncoder.encode(value, StandardCharsets.UTF_8).replace("+", "%20");
     }
 
-    private static JsonObject object(JsonObject json, String key) {
-        return json.has(key) && json.get(key).isJsonObject() ? json.getAsJsonObject(key) : null;
+    static JsonObject object(JsonObject json, String key) {
+        return json != null && json.has(key) && json.get(key).isJsonObject() ? json.getAsJsonObject(key) : null;
     }
 
     private static JsonArray array(JsonObject json, String key) {
@@ -294,11 +299,11 @@ public final class MusicApi {
         return json.has(key) && json.get(key).getAsBoolean();
     }
 
-    private static String text(JsonObject json, String key) {
+    static String text(JsonObject json, String key) {
         return json != null && json.has(key) && json.get(key).isJsonPrimitive() ? json.get(key).getAsString() : "";
     }
 
-    private static long number(JsonObject json, String key, long fallback) {
+    static long number(JsonObject json, String key, long fallback) {
         return json.has(key) && json.get(key).isJsonPrimitive() ? json.get(key).getAsLong() : fallback;
     }
 }

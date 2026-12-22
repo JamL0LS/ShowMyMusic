@@ -5,6 +5,7 @@ import dev.listeningtags.ListeningTags.RepeatPacket;
 import dev.listeningtags.ListeningTags.SongPacket;
 import dev.listeningtags.MusicApi;
 import dev.listeningtags.Track;
+import dev.listeningtags.WebScrobbler;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -97,6 +98,21 @@ public final class ClientMod {
         ListeningTags.clientStatsSummary = packet -> { if (Minecraft.getInstance().screen instanceof StatsScreen screen) screen.onSummary(packet); };
         ListeningTags.clientStatsHistory = packet -> { if (Minecraft.getInstance().screen instanceof StatsScreen screen) screen.onHistory(packet); };
         ListeningTags.clientStatsChanged = () -> { if (Minecraft.getInstance().screen instanceof StatsScreen screen) screen.onStatsChanged(); };
+        WebScrobbler.onChange = () -> Minecraft.getInstance().execute(() -> nextPoll = 0);
+        openWebScrobbler(); // already at startup, so a song started on the main menu isn't missed
+    }
+
+    private static boolean wantsWebScrobbler() {
+        return settings.enabled && Track.WEB_SCROBBLER.equals(settings.service);
+    }
+
+    private static void openWebScrobbler() {
+        if (!wantsWebScrobbler()) return;
+        try {
+            WebScrobbler.listen();
+        } catch (IOException ignored) {
+            // The next poll tries again and shows why.
+        }
     }
 
     public static net.minecraft.client.gui.screens.Screen settingsScreen(net.minecraft.client.gui.screens.Screen parent) {
@@ -176,8 +192,10 @@ public final class ClientMod {
         nextPoll = System.currentTimeMillis() + 1100;
         failures = 0;
         publish(Track.EMPTY);
+        openWebScrobbler();
         status = !settings.enabled ? "Sharing is off."
-                : settings.profile.isBlank() ? "Add your profile link to start sharing." : "Checking your profile…";
+                : !settings.ready() ? "Add your profile link to start sharing."
+                : wantsWebScrobbler() ? "Waiting for Web Scrobbler…" : "Checking your profile…";
     }
 
     /** Saves a settings change right away. Returns false if the file couldn't be written. */
@@ -240,6 +258,8 @@ public final class ClientMod {
 
         long now = System.currentTimeMillis();
         if (TEST_WORLD) createTestWorld(mc);
+        // Checked every tick, since a lookup that was already running can reopen the port after a settings change.
+        if (!wantsWebScrobbler()) WebScrobbler.close();
         for (CardTransition state : TRACKS.values()) {
             if (state.current.active() && now - state.received > ListeningTags.STALE_AFTER_MS) state.update(Track.EMPTY, now);
         }
@@ -247,7 +267,7 @@ public final class ClientMod {
 
         // Also poll from the settings screens so the status updates on the main menu.
         boolean wanted = mc.player != null || ModScreen.isOpen(mc.screen);
-        if (wanted && settings.enabled && !settings.profile.isBlank() && !pollInFlight && now >= nextPoll) {
+        if (wanted && settings.enabled && settings.ready() && !pollInFlight && now >= nextPoll) {
             startPoll(mc);
         }
     }
@@ -312,7 +332,8 @@ public final class ClientMod {
         // so keep a Last.fm song we've seen until its length has passed. A different song still replaces it at once.
         if (track.active()) {
             heldSongSeenAt = MusicApi.lastfmPlayStart(heldSong, heldSongSeenAt, track, now);
-            heldSong = Track.STATS_FM.equals(track.service()) ? Track.EMPTY : track;
+            // Only Last.fm and ListenBrainz songs are held through gaps; the others say when the music stops.
+            heldSong = Track.STATS_FM.equals(track.service()) || Track.WEB_SCROBBLER.equals(track.service()) ? Track.EMPTY : track;
         } else if (MusicApi.stillPlaying(heldSong, heldSongSeenAt, now)) {
             track = heldSong;
         }
@@ -322,6 +343,7 @@ public final class ClientMod {
         else if (ownCard() != null && ++emptyPolls < 2) return;
         status = track.active()
                 ? "Playing: " + track.title() + " — " + track.artist()
+                : Track.WEB_SCROBBLER.equals(service) ? "Nothing playing yet. Start a song, or pause and play it again."
                 : "Nothing playing right now. If you are listening, check your profile's privacy settings.";
         publish(track);
     }

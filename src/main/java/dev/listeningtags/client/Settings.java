@@ -47,6 +47,11 @@ public final class Settings {
         cardDistance = other.cardDistance;
     }
 
+    /** Whether there is enough to look up a song: Web Scrobbler needs no profile, the others do. */
+    boolean ready() {
+        return service.equals(Track.WEB_SCROBBLER) || !profile.isBlank();
+    }
+
     public static Settings load() {
         try {
             Settings loaded = GSON.fromJson(Files.readString(file()), Settings.class);
@@ -104,7 +109,8 @@ public final class Settings {
 
     /** Turns a saved username back into its full profile link. */
     public static String profileLink(String name, String service) {
-        if (name.isBlank() || name.contains("://")) return name;
+        // Web Scrobbler has no profiles: the saved name stays as it is for switching back.
+        if (name.isBlank() || name.contains("://") || service.equals(Track.WEB_SCROBBLER)) return name;
         if (service.equals(Track.STATS_FM)) return "https://stats.fm/" + name;
         return "https://" + (service.equals(Track.LAST_FM) ? "www." : "") + site(service) + "/user/" + MusicApi.encode(name);
     }
