@@ -109,10 +109,11 @@ public final class MusicCardRenderer {
             drawTransition(state, canvas, now, false);
             return;
         }
-        CardAssets.Art art = CardAssets.get(state.current.artwork());
-        int color = CardPainter.mix(CardPainter.FALLBACK, art.color, artworkReveal(art, now));
+        CardAssets.Art art = CardAssets.shown(state.current);
+        // Change time 0 means a new picture always fades in here.
+        int[] colors = art.background(CardAssets.disc(state.current.title(), state.current.artist()), now, 0);
         try {
-            panel(canvas, color, color, 1, 1, false);
+            panel(canvas, colors, colors, 1, 1, false);
             content(state.current, art, state.positionAt(now), canvas, now, 1, 1);
         } finally {
             canvas.finish();
@@ -120,11 +121,12 @@ public final class MusicCardRenderer {
     }
 
     private static void drawTransition(CardTransition state, CardCanvas canvas, long now, boolean overhead) {
-        CardAssets.Art current = CardAssets.get(state.current.artwork());
-        float t = state.amount(now, current.ready());
+        // The fade waits for the cover itself, not for whatever stands in for it.
+        float t = state.amount(now, CardAssets.get(state.current.artwork()).ready());
+        CardAssets.Art current = CardAssets.shown(state.current);
         boolean fadingOut = state.previous.active() && t < 1;
         boolean fadingIn = state.current.active();
-        CardAssets.Art previous = fadingOut ? CardAssets.get(state.previous.artwork()) : current;
+        CardAssets.Art previous = fadingOut ? CardAssets.shown(state.previous) : current;
 
         // Song-to-song changes keep the card solid. Starting or stopping fades the whole card.
         float opacity = fadingOut && fadingIn ? 1 : fadingIn ? t : 1 - t;
@@ -135,9 +137,10 @@ public final class MusicCardRenderer {
         //#endif
 
         try {
-            int oldColor = fadingOut ? previous.color : current.background(now, state.changedAt);
-            int newColor = fadingIn ? current.background(now, state.changedAt) : oldColor;
-            panel(canvas, oldColor, newColor, t, opacity, overhead);
+            int[] shown = current.background(CardAssets.disc(state.current.title(), state.current.artist()), now, state.changedAt);
+            int[] oldColors = fadingOut ? previous.colors() : shown;
+            int[] newColors = fadingIn ? shown : oldColors;
+            panel(canvas, oldColors, newColors, t, opacity, overhead);
             if (fadingOut) {
                 float coverAlpha = fadingIn ? 1 : 1 - t;
                 content(state.previous, previous, state.previousPositionAt(now), canvas, now, 1 - t, coverAlpha);
@@ -149,16 +152,16 @@ public final class MusicCardRenderer {
     }
 
     /**
-     * The background, sweeping from the old color to the new one, plus the frame around the cover.
+     * The background, fading from left to right and sweeping from the old colors to the new ones, plus the frame around the cover.
      * Corners are cut in two pixel steps. The popup sits flush against the left edge of the screen,
      * so only overhead cards step their left corners.
      */
-    private static void panel(CardCanvas canvas, int oldColor, int newColor, float progress, float opacity, boolean bevelLeft) {
+    private static void panel(CardCanvas canvas, int[] oldColors, int[] newColors, float progress, float opacity, boolean bevelLeft) {
         for (int i = 0; i + 1 < COLUMNS.size(); i++) {
             float x0 = COLUMNS.get(i), x1 = COLUMNS.get(i + 1);
             float inset = cornerInset(x0, bevelLeft);
-            int left = CardPainter.mix(oldColor, newColor, CardPainter.gradient(progress, x0 / WIDTH));
-            int right = CardPainter.mix(oldColor, newColor, CardPainter.gradient(progress, x1 / WIDTH));
+            int left = CardPainter.fade(oldColors, newColors, progress, x0 / WIDTH);
+            int right = CardPainter.fade(oldColors, newColors, progress, x1 / WIDTH);
             canvas.quad(null, x0, inset, x1, HEIGHT - inset, 0, left, right, opacity);
         }
         float frameAlpha = opacity * 0.35f;
@@ -197,7 +200,10 @@ public final class MusicCardRenderer {
         if (alpha < INVISIBLE && coverAlpha < INVISIBLE) return;
 
         if (art.texture != null) {
-            canvas.quad(art.texture, 14, 14, 118, 118, 0, WHITE, WHITE, coverAlpha * artworkReveal(art, now));
+            float reveal = artworkReveal(art, now);
+            CardAssets.Art disc = CardAssets.disc(track.title(), track.artist());
+            if (disc != null && disc != art && reveal < 1) canvas.quad(disc.texture, 14, 14, 118, 118, 0, WHITE, WHITE, coverAlpha);
+            canvas.quad(art.texture, 14, 14, 118, 118, 0, WHITE, WHITE, coverAlpha * reveal);
         } else {
             // Music-note placeholder: stem, flag and note head.
             fill(canvas, 61, 44, 67, 82, 0, WHITE, coverAlpha);

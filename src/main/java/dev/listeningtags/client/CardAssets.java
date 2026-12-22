@@ -3,6 +3,7 @@ package dev.listeningtags.client;
 import com.mojang.blaze3d.platform.NativeImage;
 import dev.listeningtags.ListeningTags;
 import dev.listeningtags.MusicApi;
+import dev.listeningtags.Track;
 import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
@@ -17,7 +18,7 @@ import javax.imageio.stream.ImageInputStream;
 import net.minecraft.client.Minecraft;
 import net.minecraft.resources.ResourceLocation;
 
-/** Downloads album covers and keeps them as GPU textures. */
+/** Downloads album covers, or draws a music disc for songs without one, and keeps them as GPU textures. */
 public final class CardAssets {
     /** Covers are cropped square and resized to this many pixels. */
     public static final int ART_SIZE = 104;
@@ -35,20 +36,70 @@ public final class CardAssets {
 
     public static final class Art {
         public ResourceLocation texture;
-        public int color = CardPainter.FALLBACK;
+        /** The card's left and right colors. */
+        private int color = CardPainter.FALLBACK, color2 = CardPainter.FALLBACK;
         public long readyAt;
-        private long retryAfter;
-        private boolean loading, disposed;
+        private long requestedAt, retryAfter;
+        private boolean loading, failed, disposed;
 
         public boolean ready() {
             return !loading;
         }
 
-        /** Card color. If the cover arrived after the fade had already started, blend in from the fallback. */
-        public int background(long now, long changedAt) {
-            if (readyAt <= changedAt + CardPainter.ART_WAIT_MS) return color;
-            return CardPainter.mix(CardPainter.FALLBACK, color, CardPainter.ease((now - readyAt) / (double) CardPainter.FADE_MS));
+        public int[] colors() {
+            return new int[] {color, color2};
         }
+
+        /**
+         * Card colors. A cover replacing the song's disc blends in from the disc's colors. Otherwise, if the picture
+         * arrived after the fade had already started, blend in from the fallback.
+         */
+        public int[] background(Art disc, long now, long changedAt) {
+            boolean overDisc = disc != null && disc != this;
+            if (!overDisc && readyAt <= changedAt + CardPainter.ART_WAIT_MS) return colors();
+            int[] from = overDisc ? disc.colors() : NO_ART.colors();
+            float amount = CardPainter.ease((now - readyAt) / (double) CardPainter.FADE_MS);
+            return new int[] {CardPainter.mix(from[0], color, amount), CardPainter.mix(from[1], color2, amount)};
+        }
+    }
+
+    public static Art shown(Track track) {
+        return shown(track.artwork(), track.title(), track.artist());
+    }
+
+    /**
+     * What to show for a song: its cover, or else its music disc. While a cover has only just started loading it's
+     * neither (no texture), unless the disc was already made, so it doesn't drop to the placeholder and back.
+     */
+    public static Art shown(String url, String title, String artist) {
+        Art cover = get(url);
+        if (cover.texture != null || title.isEmpty()) return cover;
+        Art disc = disc(title, artist);
+        if (disc != null) return disc;
+        long now = System.currentTimeMillis();
+        boolean waiting = !url.isBlank() && !cover.failed;
+        if (waiting && now - cover.requestedAt < CardPainter.ART_WAIT_MS) return cover;
+
+        BufferedImage image = CardPainter.disc(title, artist);
+        int[] colors = CardPainter.dominantPair(image);
+        disc = new Art();
+        disc.texture = upload(image);
+        disc.color = CardPainter.background(colors[0]);
+        disc.color2 = CardPainter.background(colors[1]);
+        disc.readyAt = waiting ? now : 0; // fade in only where the placeholder was up
+        CACHE.put(discKey(title, artist), disc);
+        trim();
+        return disc;
+    }
+
+    /** The song's disc if one was made, else null. */
+    public static Art disc(String title, String artist) {
+        return CACHE.get(discKey(title, artist));
+    }
+
+    /** Never a cover's key: those are https links. */
+    private static String discKey(String title, String artist) {
+        return "disc:" + title + '\0' + artist;
     }
 
     /** Returns the cover for a URL, starting a background download the first time it is asked for. */
@@ -56,15 +107,19 @@ public final class CardAssets {
         if (url.isBlank()) return NO_ART;
         Art art = CACHE.computeIfAbsent(url, ignored -> new Art());
         long now = System.currentTimeMillis();
+        if (art.requestedAt == 0) art.requestedAt = now;
         if (art.texture == null && !art.loading && now >= art.retryAfter) startDownload(url, art, now);
+        trim();
+        return art;
+    }
 
-        // Keep GPU memory bounded. An evicted cover that is still visible just downloads again.
+    /** Keeps GPU memory bounded. An evicted picture that is still visible is just downloaded or drawn again. */
+    private static void trim() {
         while (CACHE.size() > MAX_CACHED) {
             Iterator<Art> oldest = CACHE.values().iterator();
             dispose(oldest.next());
             oldest.remove();
         }
-        return art;
     }
 
     private static void startDownload(String url, Art art, long now) {
@@ -78,16 +133,19 @@ public final class CardAssets {
                     // Failed covers show the placeholder and are retried later.
                 }
                 BufferedImage result = image;
-                int color = result == null ? CardPainter.FALLBACK : CardPainter.background(CardPainter.dominant(result));
+                int[] colors = CardPainter.dominantPair(result);
+                int color = CardPainter.background(colors[0]), color2 = CardPainter.background(colors[1]);
 
                 // Textures can only be created on the render thread.
                 Minecraft.getInstance().execute(() -> {
                     if (art.disposed) return;
                     art.loading = false;
                     art.retryAfter = System.currentTimeMillis() + RETRY_FAILED_MS;
+                    art.failed = result == null;
                     if (result == null) return;
                     art.texture = upload(result);
                     art.color = color;
+                    art.color2 = color2;
                     art.readyAt = System.currentTimeMillis();
                 });
             });

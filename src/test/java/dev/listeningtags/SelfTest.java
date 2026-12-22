@@ -13,6 +13,9 @@ import javax.imageio.ImageIO;
 
 public final class SelfTest {
     private static void check(boolean condition, String message) { if (!condition) throw new AssertionError(message); }
+    private static boolean samePixels(BufferedImage a, BufferedImage b) {
+        return java.util.Arrays.equals(a.getRGB(0, 0, 104, 104, null, 0, 104), b.getRGB(0, 0, 104, 104, null, 0, 104));
+    }
     public static void main(String[] args) throws Exception {
         var buffer = new net.minecraft.network.RegistryFriendlyByteBuf(io.netty.buffer.Unpooled.buffer(), net.minecraft.core.RegistryAccess.EMPTY);
         var original = new ListeningTags.SongPacket(java.util.UUID.randomUUID(), new Track("Wire song", "A, B", "", "stats.fm", 1200, 5000, "A"));
@@ -89,6 +92,29 @@ public final class SelfTest {
         check(CardPainter.dominant(grey) == 0x808080, "mostly grey cover stays grey");
         for (int y = 0; y < 104; y++) for (int x = 95; x < 104; x++) grey.setRGB(x, y, 0xffff0000);
         check(CardPainter.dominant(grey) == 0xff0000, "small bit of color beats a grey cover");
+        BufferedImage two = new BufferedImage(104,104,BufferedImage.TYPE_INT_ARGB);
+        Graphics2D twoPaint = two.createGraphics();
+        twoPaint.setColor(Color.RED); twoPaint.fillRect(0,0,104,104);
+        twoPaint.setColor(Color.BLUE); twoPaint.fillRect(0,0,104,30);
+        check(java.util.Arrays.equals(CardPainter.dominantPair(two), new int[] {0xff0000, 0x0000ff}), "a two-hue cover gives both colors");
+        twoPaint.setColor(Color.RED); twoPaint.fillRect(0,0,104,104);
+        check(java.util.Arrays.equals(CardPainter.dominantPair(two), new int[] {0xff0000, 0xff0000}), "a one-hue cover gives the same color twice");
+        twoPaint.setColor(Color.BLUE); twoPaint.fillRect(0,0,104,4);
+        twoPaint.dispose();
+        check(CardPainter.dominantPair(two)[1] == 0xff0000, "a second hue under 5% is ignored");
+        BufferedImage disc = CardPainter.disc("Song", "Artist");
+        check(disc.getWidth() == 104 && disc.getHeight() == 104 && samePixels(disc, CardPainter.disc("Song", "Artist")),
+                "the same song always gets the same disc");
+        check(!samePixels(disc, CardPainter.disc("Song", "Other artist")) && !samePixels(disc, CardPainter.disc("Other song", "Artist")),
+                "another song gets another disc");
+        for (int i = 0; i < 500; i++) {
+            int[] label = CardPainter.dominantPair(CardPainter.disc("Song " + i, "Artist"));
+            check(label[0] != label[1], "every disc gives the card two colors, song " + i);
+        }
+        check(CardPainter.fade(new int[] {0xff0000, 0x0000ff}, new int[] {0x00ff00, 0x00ff00}, 0, 0.5f) == 0x800080
+                && CardPainter.fade(new int[] {0xff0000, 0x0000ff}, new int[] {0x00ff00, 0xffffff}, 1, 1) == 0xffffff
+                && CardPainter.fade(new int[] {0xff0000, 0xff0000}, new int[] {0x0000ff, 0x0000ff}, 0.5f, 0)
+                        == CardPainter.mix(0xff0000, 0x0000ff, CardPainter.gradient(0.5f, 0)), "two-color cards still sweep to the next song");
         check(CardPainter.mix(0xff0000, 0x0000ff, 0.5f) == 0x800080, "background color interpolation");
         check(CardPainter.gradient(0, 0) == 0 && CardPainter.gradient(1, 1) == 1, "gradient endpoints");
         check(CardPainter.gradient(0.5f, 0) > CardPainter.gradient(0.5f, 1), "soft color sweep");

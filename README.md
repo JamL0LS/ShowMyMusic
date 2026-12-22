@@ -108,6 +108,10 @@ The server only gets the song title, artist and cover link you're sharing. It ne
 
 ### 1.4.9 (not released yet)
 
+**New**
+- Two-color cards. The card now fades between the two strongest colors of the cover. Covers with only one strong color look like before.
+- Songs without a cover get their own pixel music disc instead of a grey card with a music note. The same song has the same disc for every player.
+
 **Changes**
 - Mostly black, white or grey album covers now give the card their bit of color, if it fills at least 5% of the cover. Before, those cards were plain black, white or grey.
 

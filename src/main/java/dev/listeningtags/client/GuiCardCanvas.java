@@ -24,8 +24,13 @@ final class GuiCardCanvas implements MusicCardRenderer.CardCanvas {
         if (a < 5 || x1 <= x0) return;
         int left = Math.round(x0), top = Math.round(y0), right = Math.round(x1), bottom = Math.round(y1);
         if (texture == null) {
-            // GUI fills are one color, so a gradient strip takes its middle color. The strips are narrow enough not to show.
-            graphics.fill(left, top, right, bottom, (a << 24) | CardPainter.mix(leftColor, rightColor, 0.5f));
+            // GUI fills are one color, so a gradient is cut into slivers; whole strips show as bands between two colors.
+            int step = leftColor == rightColor ? right - left : 4;
+            for (int x = left; x < right; x += step) {
+                int end = Math.min(right, x + step);
+                float middle = ((x + end) / 2f - left) / (right - left);
+                graphics.fill(x, top, end, bottom, (a << 24) | CardPainter.mix(leftColor, rightColor, middle));
+            }
         } else {
             int w = right - left, h = bottom - top;
             graphics.blit(RenderPipelines.GUI_TEXTURED, texture, left, top, 0, 0, w, h, w, h, (a << 24) | 0xFFFFFF);

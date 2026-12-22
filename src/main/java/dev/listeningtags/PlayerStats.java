@@ -254,7 +254,7 @@ public final class PlayerStats {
     }
 
     /** 64-bit FNV-1a of the lowercased text. */
-    static long hash(String text) {
+    public static long hash(String text) {
         long hash = 0xcbf29ce484222325L;
         for (char c : text.toLowerCase(Locale.ROOT).toCharArray()) hash = (hash ^ c) * 0x100000001b3L;
         return hash;

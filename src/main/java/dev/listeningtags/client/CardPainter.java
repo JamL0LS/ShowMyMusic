@@ -1,7 +1,10 @@
 package dev.listeningtags.client;
 
+import dev.listeningtags.PlayerStats;
+import java.awt.Color;
 import java.awt.image.BufferedImage;
 import java.util.Locale;
+import java.util.Random;
 
 /** Color and animation math shared by the card renderer. All text is drawn by Minecraft's Font. */
 public final class CardPainter {
@@ -24,7 +27,15 @@ public final class CardPainter {
      * Covers with less color than that fall back to their most common shade, after rounding each channel to 5 bits.
      */
     public static int dominant(BufferedImage image) {
-        if (image == null) return FALLBACK;
+        return dominantPair(image)[0];
+    }
+
+    /**
+     * The {@link #dominant} color, then the strongest hue group that shares no hue with it and also covers at least 5%
+     * of the cover. Covers without such a second color get the main one twice.
+     */
+    public static int[] dominantPair(BufferedImage image) {
+        if (image == null) return new int[] {FALLBACK, FALLBACK};
         int[] counts = new int[1 << 15], hueCounts = new int[HUES];
         long[] reds = new long[1 << 15], greens = new long[1 << 15], blues = new long[1 << 15];
         long[] hueReds = new long[HUES], hueGreens = new long[HUES], hueBlues = new long[HUES];
@@ -54,29 +65,102 @@ public final class CardPainter {
                 if (counts[bucket] > counts[best]) best = bucket;
             }
         }
-        if (total == 0) return FALLBACK;
+        if (total == 0) return new int[] {FALLBACK, FALLBACK};
 
         if (colorful * 100 >= total * MIN_COLORFUL_PERCENT) {
-            int bestHue = 0, bestScore = -1;
+            int[] scores = new int[HUES];
+            int bestHue = 0;
             for (int i = 0; i < HUES; i++) {
-                int score = hueCounts[(i + HUES - 1) % HUES] + hueCounts[i] + hueCounts[(i + 1) % HUES];
-                if (score > bestScore) {
-                    bestScore = score;
-                    bestHue = i;
-                }
+                scores[i] = hueCounts[(i + HUES - 1) % HUES] + hueCounts[i] + hueCounts[(i + 1) % HUES];
+                if (scores[i] > scores[bestHue]) bestHue = i;
             }
-            long n = 0, r = 0, g = 0, b = 0;
-            for (int i = bestHue - 1; i <= bestHue + 1; i++) {
-                int h = (i + HUES) % HUES;
-                n += hueCounts[h];
-                r += hueReds[h];
-                g += hueGreens[h];
-                b += hueBlues[h];
+            int secondHue = -1;
+            for (int i = 0; i < HUES; i++) {
+                // Groups are three hues wide, so centers 3 apart are the closest that share none.
+                int apart = Math.abs(i - bestHue);
+                if (Math.min(apart, HUES - apart) >= 3 && scores[i] * 100 >= total * MIN_COLORFUL_PERCENT
+                        && (secondHue < 0 || scores[i] > scores[secondHue])) secondHue = i;
             }
-            return rgb((int) (r / n), (int) (g / n), (int) (b / n));
+            int main = average(bestHue, hueCounts, hueReds, hueGreens, hueBlues);
+            return new int[] {main, secondHue < 0 ? main : average(secondHue, hueCounts, hueReds, hueGreens, hueBlues)};
         }
         int n = counts[best];
-        return rgb((int) (reds[best] / n), (int) (greens[best] / n), (int) (blues[best] / n));
+        int shade = rgb((int) (reds[best] / n), (int) (greens[best] / n), (int) (blues[best] / n));
+        return new int[] {shade, shade};
+    }
+
+    /** The average color of a hue group and its two neighbours. */
+    private static int average(int center, int[] counts, long[] reds, long[] greens, long[] blues) {
+        long n = 0, r = 0, g = 0, b = 0;
+        for (int i = center - 1; i <= center + 1; i++) {
+            int h = (i + HUES) % HUES;
+            n += counts[h];
+            r += reds[h];
+            g += greens[h];
+            b += blues[h];
+        }
+        return rgb((int) (r / n), (int) (g / n), (int) (b / n));
+    }
+
+    /** Disc art is drawn on a grid this many "pixels" wide. */
+    private static final int DISC = 26;
+
+    /**
+     * The picture for a song without a cover: a pixel-art music disc. Everything that varies comes from the song's hash,
+     * so every player sees the same disc.
+     */
+    public static BufferedImage disc(String title, String artist) {
+        Random random = new Random(PlayerStats.hash(title + '\0' + artist));
+        float hue = random.nextFloat();
+        float other = hue + 0.3f + random.nextFloat() * 0.4f; // at least 108 degrees away
+        int first = Color.HSBtoRGB(hue, 0.8f, 0.95f), second = Color.HSBtoRGB(other, 0.75f, 0.85f);
+        // Saturation times brightness stays under MIN_CHROMA, so the tint never becomes one of the card's colors.
+        int tint = Color.HSBtoRGB(random.nextBoolean() ? hue : other, 0.55f, 0.27f);
+        int pattern = random.nextInt(8);
+        double shine = random.nextDouble() * Math.PI;
+
+        BufferedImage image = new BufferedImage(CardAssets.ART_SIZE, CardAssets.ART_SIZE, BufferedImage.TYPE_INT_ARGB);
+        int cell = CardAssets.ART_SIZE / DISC;
+        for (int y = 0; y < CardAssets.ART_SIZE; y++) {
+            for (int x = 0; x < CardAssets.ART_SIZE; x++) {
+                // Position of this "pixel" from the middle of the record, in half pixels: always odd numbers.
+                int dx = x / cell * 2 + 1 - DISC, dy = y / cell * 2 + 1 - DISC;
+                double radius = Math.sqrt(dx * dx + dy * dy) / 2;
+                int color;
+                if (radius > 12.3) {
+                    color = tint;
+                } else if (radius > 11.4) {
+                    color = dx + dy < 0 ? 0xff55555f : 0xff08080a; // rim, lit from the top left
+                } else if (radius > 6.4) {
+                    boolean groove = (int) radius % 2 == 1;
+                    // Two opposite wedges of reflected light, fading out at their sides.
+                    double glint = Math.abs(Math.cos(Math.atan2(dy, dx) - shine));
+                    color = glint > 0.97 ? groove ? 0xff8b8b99 : 0xff55555f
+                            : glint > 0.88 ? groove ? 0xff55555f : 0xff2e2e36
+                            : groove ? 0xff2e2e36 : 0xff17171c;
+                } else if (radius > 1.5) {
+                    color = labelSecond(pattern, dx, dy, radius) ? second : first;
+                } else {
+                    color = tint; // the center hole
+                }
+                image.setRGB(x, y, color);
+            }
+        }
+        return image;
+    }
+
+    /** Which of the label's two colors a pixel gets. Each pattern gives both enough room to become card colors. */
+    private static boolean labelSecond(int pattern, int dx, int dy, double radius) {
+        return switch (pattern) {
+            case 0 -> dy > 0;                                               // halves
+            case 1 -> dx + dy > 0;                                          // diagonal halves
+            case 2 -> radius > 4.6;                                         // outer ring
+            case 3 -> dx * dy > 0;                                          // quarters
+            case 4 -> Math.floorMod(dy + 1, 8) >= 4;                        // stripes
+            case 5 -> (Math.floorDiv(dx + 1, 6) + Math.floorDiv(dy + 1, 6)) % 2 != 0; // checks
+            case 6 -> Math.abs(dx) <= 3 || Math.abs(dy) <= 3;               // cross
+            default -> Math.floorMod((int) Math.floor((Math.atan2(dy, dx) + radius * 0.45) * 3 / Math.PI), 2) == 1; // swirl
+        };
     }
 
     /** Hue in degrees, 0..359. */
@@ -135,6 +219,13 @@ public final class CardPainter {
         return rgb(Math.round(red(from) * (1 - amount) + red(to) * amount),
                 Math.round(green(from) * (1 - amount) + green(to) * amount),
                 Math.round(blue(from) * (1 - amount) + blue(to) * amount));
+    }
+
+    /**
+     * The background color at horizontal position x (0..1) while one card's left-to-right colors give way to the next's.
+     */
+    public static int fade(int[] from, int[] to, float progress, float x) {
+        return mix(mix(from[0], from[1], x), mix(to[0], to[1], x), gradient(progress, x));
     }
 
     /** Blend amount at horizontal position x (0..1), so a new color sweeps in from the left. */

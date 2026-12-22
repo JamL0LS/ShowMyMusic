@@ -278,7 +278,7 @@ public final class StatsScreen extends ModScreen {
         }
         long now = System.currentTimeMillis();
         for (Recent song : songs) {
-            CardAssets.Art art = CardAssets.get(song.artwork());
+            CardAssets.Art art = CardAssets.shown(song.artwork(), song.title(), song.artist());
             if (art.texture != null) {
                 ClientCompat.blitArt(graphics, art.texture, x, y, 12);
             } else {
