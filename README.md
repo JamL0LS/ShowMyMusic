@@ -84,7 +84,7 @@ Fabric: Minecraft 1.21.1 to 26.4. Fabric builds need Fabric API, and Mod Menu is
 
 NeoForge: Minecraft 1.21.1 to 26.4. Any NeoForge build for your Minecraft version works, except 1.21.6 needs NeoForge 21.6.16 or newer and 1.21.7 needs 21.7.1 or newer.
 
-Each Minecraft version has its own jar, named like `show-my-music-fabric-1.21.4-1.4.8.jar`. Use the one that matches your game and loader. Minecraft 26.1 and newer need Java 25. On a server, players without the mod can still join.
+Use the jar that matches your game and loader, like `show-my-music-fabric-1.21.4-1.4.8.jar`. From 1.4.9 on, some neighboring versions share one jar and the name shows which: `show-my-music-fabric-1.21.6-to-1.21.8-1.4.9.jar` is for 1.21.6, 1.21.7 and 1.21.8. Minecraft 26.1 and newer need Java 25. On a server, players without the mod can still join.
 
 ## Getting started
 
@@ -139,6 +139,7 @@ The server only gets the song title, artist and cover link you're sharing. It ne
 
 **Changes**
 - Mostly black, white or grey album covers now give the card their bit of color, if it fills at least 5% of the cover. Before, those cards were plain black, white or grey.
+- Fewer files to pick from: 23 instead of 34. Neighboring Minecraft versions that run exactly the same code now share one, like 1.21.6, 1.21.7 and 1.21.8 on Fabric.
 
 **Fixes**
 - On Fabric, cards and covers from the last server are now always cleared when you leave. Sometimes they weren't.
@@ -198,7 +199,7 @@ You need Java 25 to run Gradle. If Java 21 isn't installed, Gradle downloads it 
 ./gradlew :fabric-1.21.4:build
 ```
 
-The jar ends up in `versions/fabric-1.21.4/build/libs/`. Each folder under `versions/` is one loader and Minecraft version. Shared code lives in `src/main`, and the loader entry points live in `src/fabric` and `src/neoforge`. Code that differs between versions uses `//#if MC >= 1.21.5` style blocks, which `build.gradle` resolves before compiling.
+The jar ends up in `versions/fabric-1.21.4/build/libs/`. Each folder under `versions/` is one loader and Minecraft version. Some neighboring versions share one jar. It ends up in the folder of the first one, whose `gradle.properties` names the others in `also_runs_on`, and the build fails if their code ever stops matching. Shared code lives in `src/main`, and the loader entry points live in `src/fabric` and `src/neoforge`. Code that differs between versions uses `//#if MC >= 1.21.5` style blocks, which `build.gradle` resolves before compiling.
 
 `python3 tools/test.py --all` tests every version in the real game.
 

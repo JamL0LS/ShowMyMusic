@@ -90,10 +90,29 @@ static String preprocess(String text, String mc, String loader, Map<String, Stri
     if (got != expected) throw new GradleException("Preprocessor picked '$got' instead of '$expected' for $mc")
 }
 
+// Some neighbouring versions compile to the same classes and share one jar. The first one's gradle.properties names the
+// others in also_runs_on (tools/release.py reads it too).
+Map<String, List<String>> sharedJars = [:] // that first project -> every Minecraft version its jar runs on
+file('versions').eachDir { dir ->
+    def props = new Properties()
+    new File(dir, 'gradle.properties').withInputStream { props.load(it) }
+    if (!props.also_runs_on) return
+    def (String loader, String mc) = dir.name.split('-', 2) as List
+    sharedJars[dir.name] = [mc] + props.also_runs_on.tokenize()
+    sharedJars[dir.name].each {
+        if (!file("versions/$loader-$it").isDirectory()) throw new GradleException("also_runs_on of $dir.name names $it, but there is no versions/$loader-$it")
+    }
+}
+
 subprojects { p ->
     def (String loader, String mc) = p.name.split('-', 2) as List
     boolean unobfuscated = compareVersions(mc, '26.1') >= 0
     int javaVersion = unobfuscated ? 25 : 21
+
+    def shared = sharedJars.find { name, versions -> name.startsWith("$loader-") && mc in versions }
+    String lead = shared ? shared.key : p.name // the project whose jar this version ships
+    boolean member = lead != p.name
+    String lastMc = shared && !member ? shared.value.last() : null // set on the lead of a shared jar
 
     p.apply plugin: 'java-library'
     if (loader == 'fabric') p.apply plugin: unobfuscated ? 'net.fabricmc.fabric-loom' : 'net.fabricmc.fabric-loom-remap'
@@ -101,7 +120,9 @@ subprojects { p ->
 
     group = 'dev.listeningtags'
     version = rootProject.mod_version
-    base { archivesName = "show-my-music-${loader}-${mc}" }
+    base { archivesName = "show-my-music-${loader}-${mc}" + (lastMc ? "-to-${lastMc}" : '') }
+    // A member's own jar is only built to be compared with the lead's, so keep it out of build/libs.
+    if (member) base.libsDirectory = layout.buildDirectory.dir('member-libs')
     java.toolchain.languageVersion = JavaLanguageVersion.of(javaVersion)
     tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
 
@@ -160,6 +181,7 @@ subprojects { p ->
     }
     String mixins = compareVersions(mc, '26.2') < 0 && loader == 'fabric' ? ', "listeningtags.mixins.json"' : ''
 
+    String shipTask = loader == 'fabric' && !unobfuscated ? 'remapJar' : 'jar'
     def preprocessTask = { String name, List<File> sources ->
         def output = layout.buildDirectory.dir("preprocessed/$name")
         tasks.register(name) {
@@ -188,6 +210,8 @@ subprojects { p ->
     sourceSets.test.java.setSrcDirs([preprocessTest])
     sourceSets.test.resources.setSrcDirs([])
 
+    def shipJar = provider { project(":$lead").tasks.getByName(shipTask) } // lazy: the lead may not be set up yet
+
     if (loader == 'fabric') {
         dependencies {
             minecraft "com.mojang:minecraft:$mc"
@@ -202,7 +226,8 @@ subprojects { p ->
         dependencies { productionRuntimeMods "net.fabricmc.fabric-api:fabric-api:${p.fabric_api_version}" }
         tasks.register('releaseClient', net.fabricmc.loom.task.prod.ClientProductionRunTask) {
             useXVFB = false
-            mods.from(tasks.named(unobfuscated ? 'jar' : 'remapJar'))
+            // setFrom, not from: the task adds this project's own jar by itself, and a member must play the lead's.
+            mods.setFrom(shipJar, configurations.productionRuntimeMods)
             runDir = layout.buildDirectory.dir('test-run')
             // Gradle wipes a task's output folder before it runs, so options.txt and the config are copied in afterwards.
             doFirst { copy { from layout.buildDirectory.dir('test-files'); into layout.buildDirectory.dir('test-run') } }
@@ -229,7 +254,7 @@ subprojects { p ->
                         into layout.buildDirectory.dir('test-run')
                     }
                     taskBefore tasks.register('stageReleaseJar', Sync) {
-                        from(tasks.named('jar'))
+                        from(shipJar)
                         into layout.buildDirectory.dir('test-run/mods')
                     }
                 }
@@ -243,7 +268,9 @@ subprojects { p ->
     // Only the public gateway URL is packaged. The Last.fm API key stays on the Worker.
     def gatewayUrl = providers.environmentVariable('SHOW_MY_MUSIC_GATEWAY_URL')
             .orElse('https://show-my-music-lastfm.show-my-music-lastfm-gateway.workers.dev')
-    def metadata = [version: rootProject.mod_version, minecraft: mc, java: javaVersion, mixins: mixins,
+    // Fabric takes ">=a <=b"; NeoForge's template wraps "a,b" in [ ].
+    String runsOn = !lastMc ? mc : loader == 'fabric' ? ">=$mc <=$lastMc" : "$mc,$lastMc"
+    def metadata = [version: rootProject.mod_version, minecraft: runsOn, java: javaVersion, mixins: mixins,
                     // Any NeoForge build for this Minecraft version, not only the one we compile against, since launchers
                     // often lag behind. '.0-beta' because beta builds sort before plain '21.2'; neoforge_min overrides it
                     // where the first builds lack an API we use.
@@ -269,4 +296,32 @@ subprojects { p ->
     }
     tasks.named('check') { dependsOn 'selfTest' }
     tasks.named('test') { enabled = false } // there are no JUnit tests; selfTest covers it
+
+    // The lead's jar only works here while this version still compiles to the same thing.
+    if (member) {
+        def ownJar = tasks.named(shipTask)
+        def sharedJarCheck = tasks.register('sharedJarCheck') {
+            inputs.files(ownJar, shipJar)
+            doLast {
+                def contents = { Provider task ->
+                    def entries = [:]
+                    new java.util.zip.ZipFile(task.get().archiveFile.get().asFile).withCloseable { zip ->
+                        zip.entries().findAll { !it.directory && !(it.name in ['META-INF/MANIFEST.MF', 'fabric.mod.json', 'META-INF/neoforge.mods.toml']) }
+                                .each { entries[it.name] = zip.getInputStream(it).bytes.encodeHex().toString() }
+                    }
+                    return entries
+                }
+                def own = contents(ownJar), leads = contents(shipJar)
+                def differing = (own.keySet() + leads.keySet()).findAll { own[it] != leads[it] }.sort()
+                if (differing) throw new GradleException("$p.name can't share the jar of $lead any more, these files differ: " +
+                        "${differing.join(', ')}. Make them the same again, or take $mc out of also_runs_on in versions/$lead/gradle.properties.")
+            }
+        }
+        tasks.named('check') { dependsOn sharedJarCheck }
+    }
+}
+
+// Only now does every project have its plugins, so a member can have its lead evaluated.
+sharedJars.each { lead, versions ->
+    versions.tail().each { project(":${lead.split('-')[0]}-$it").evaluationDependsOn(":$lead") }
 }

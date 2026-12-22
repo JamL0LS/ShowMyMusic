@@ -42,8 +42,29 @@ def split(target):
     return target.split("-", 1)  # loader, minecraft version
 
 
-def jar_path(target, version):
-    return os.path.join(ROOT, "versions", target, "build", "libs", f"show-my-music-{target}-{version}.jar")
+def groups():
+    """{lead: [every target that runs the lead's jar, lead first]}, from also_runs_on in the lead's gradle.properties."""
+    out = {}
+    for t in list_targets():  # oldest first, so a lead comes before its members
+        if any(t in g for g in out.values()):
+            continue
+        extra = []
+        with open(os.path.join(ROOT, "versions", t, "gradle.properties")) as f:
+            for line in f:
+                if line.startswith("also_runs_on="):
+                    extra = line.split("=", 1)[1].split()
+        out[t] = [t] + [f"{split(t)[0]}-{mc}" for mc in extra]
+    return out
+
+
+def lead_of(target):
+    return next(lead for lead, group in groups().items() if target in group)
+
+
+def jar_path(lead, version):
+    group = groups()[lead]
+    name = lead + (f"-to-{split(group[-1])[1]}" if len(group) > 1 else "")
+    return os.path.join(ROOT, "versions", lead, "build", "libs", f"show-my-music-{name}-{version}.jar")
 
 
 def sha256(path):
@@ -63,6 +84,11 @@ def test_problem(report, target, jar):
         return f"{target}: jar changed since its in-game test (sha256 differs)"
 
 
+def group_problems(report, group, jar):
+    """Every version that gets this jar needs its own passed test with exactly this file."""
+    return [p for t in group if (p := test_problem(report, t, jar))]
+
+
 def pick_id(versions, types, name, match):
     """Id of the one version called `name` whose type slug satisfies `match`."""
     slugs = {t["id"]: t["slug"] for t in types}
@@ -72,11 +98,11 @@ def pick_id(versions, types, name, match):
     return ids.pop()
 
 
-def game_version_ids(versions, types, target):
-    loader, mc = split(target)
+def game_version_ids(versions, types, lead):
+    loader, mc = split(lead)
     java = "Java 21" if mc.startswith("1.21") else "Java 25"
-    want = [(mc, lambda s: s.startswith("minecraft-")),
-            ({"fabric": "Fabric", "neoforge": "NeoForge"}[loader], lambda s: s == "modloader"),
+    want = [(split(t)[1], lambda s: s.startswith("minecraft-")) for t in groups()[lead]]
+    want += [({"fabric": "Fabric", "neoforge": "NeoForge"}[loader], lambda s: s == "modloader"),
             ("Client", lambda s: s == "environment"), ("Server", lambda s: s == "environment"),
             (java, lambda s: s == "java")]
     ids, errs = [], []
@@ -90,8 +116,11 @@ def game_version_ids(versions, types, target):
     return ids
 
 
-def metadata(target, version, log, ids):
-    loader, mc = split(target)
+def metadata(lead, version, log, ids):
+    loader, mc = split(lead)
+    last = split(groups()[lead][-1])[1]
+    if last != mc:
+        mc += "\u2013" + last
     m = {"changelog": log, "changelogType": "markdown", "gameVersions": ids, "releaseType": "release",
          "displayName": f"Show My Music {version} ({'Fabric' if loader == 'fabric' else 'NeoForge'} {mc})"}
     if loader == "fabric":
@@ -181,11 +210,16 @@ def main(argv=None):
         return self_check()
 
     version, problems = read_version(), []
-    all_targets = list_targets()
+    shared = groups()
+    all_targets = list(shared)  # one file per lead
     if a.only:
-        bad = [t for t in a.only if t not in all_targets]
+        bad = [t for t in a.only if t not in list_targets()]
         if bad:
             sys.exit("unknown target(s): " + ", ".join(bad))
+        covered = [f"{t} has no jar of its own, {os.path.basename(jar_path(lead_of(t), version))} covers it: "
+                   f"use --only {lead_of(t)}" for t in a.only if t not in shared]
+        if covered:
+            sys.exit("\n".join(covered))
         all_targets = [t for t in all_targets if t in a.only]
     published = load_published()
     targets = pending(all_targets, published, version)
@@ -218,8 +252,7 @@ def main(argv=None):
         if not os.path.isfile(jar):
             problems.append(f"{t}: jar missing: {os.path.relpath(jar, ROOT)}")
             continue
-        if p := test_problem(report, t, jar):
-            problems.append(p)
+        problems += group_problems(report, shared[t], jar)
         if ids is None:
             continue
         plan.append((t, jar, metadata(t, version, log, ids)))
@@ -232,7 +265,8 @@ def main(argv=None):
         loader, mc = split(t)
         java = "21" if mc.startswith("1.21") else "25"
         rel = ", ".join(f"{r['slug']} ({r['type']})" for r in m.get("relations", {}).get("projects", [])) or "none"
-        print(f"  {t}: {os.path.getsize(jar) / 1e6:.2f} MB | Minecraft {mc} | {loader} | Java {java} | relations: {rel}\n"
+        mcs = ", ".join(split(x)[1] for x in shared[t])
+        print(f"  {t}: {os.path.getsize(jar) / 1e6:.2f} MB | Minecraft {mcs} | {loader} | Java {java} | relations: {rel}\n"
               f"      {m['displayName']}")
     print("\nChangelog:\n" + (log or "(none)"))
     if problems:
@@ -296,6 +330,19 @@ def self_check():
     assert mf["releaseType"] == "release" and mf["changelogType"] == "markdown"
     mn = metadata("neoforge-26.4", "1.4.8", "log", [1])
     assert mn["displayName"] == "Show My Music 1.4.8 (NeoForge 26.4)" and "relations" not in mn
+    assert groups()["fabric-1.21.6"] == ["fabric-1.21.6", "fabric-1.21.7", "fabric-1.21.8"]
+    assert "fabric-1.21.7" not in groups() and lead_of("fabric-1.21.8") == "fabric-1.21.6"
+    assert lead_of("neoforge-1.21.6") == "neoforge-1.21.6" and lead_of("neoforge-1.21.8") == "neoforge-1.21.7"
+    assert jar_path("fabric-1.21.6", "1.4.8").endswith("show-my-music-fabric-1.21.6-to-1.21.8-1.4.8.jar")
+    assert jar_path("fabric-1.21.1", "1.4.8").endswith("show-my-music-fabric-1.21.1-1.4.8.jar")
+    group_versions = versions + [V(60, 1, "1.21.6"), V(61, 1, "1.21.7"), V(62, 1, "1.21.8")]
+    assert game_version_ids(group_versions, types, "fabric-1.21.6") == [60, 61, 62, 20, 30, 31, 40]
+    try:
+        game_version_ids(group_versions[:-1], types, "fabric-1.21.6")
+        assert False
+    except Problem as e:
+        assert "1.21.8" in str(e)
+    assert metadata("fabric-1.21.6", "1.4.8", "log", [1])["displayName"] == "Show My Music 1.4.8 (Fabric 1.21.6\u20131.21.8)"
     body, ct = multipart({"a": 1}, "x.jar", b"JAR\x00")
     b = ct.split("boundary=")[1].encode()
     assert body.count(b"--" + b) == 3 and body.endswith(b"--" + b + b"--\r\n")
@@ -313,6 +360,11 @@ def self_check():
                     {"t": dict(good, passed="false")}, {"t": dict(good, passed=1)},
                     {"t": dict(good, sha256="0" * 64)}, {"other": good}):
             assert test_problem(bad, "t", jar), bad
+        good = {"passed": True, "sha256": sha256(jar)}
+        assert group_problems({"a": good, "b": good}, ["a", "b"], jar) == []
+        for other in (None, dict(good, sha256="0" * 64), dict(good, passed=False)):
+            found = group_problems({"a": good, "b": other}, ["a", "b"], jar)
+            assert len(found) == 1 and found[0].startswith("b:"), found
     assert pending(["a", "b", "c"], {"1.4.8": {"b": 5}, "1.4.7": {"a": 1}}, "1.4.8") == ["a", "c"]
     print("self-check ok")
     return 0

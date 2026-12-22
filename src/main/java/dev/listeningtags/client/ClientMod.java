@@ -158,6 +158,7 @@ public final class ClientMod {
     }
 
     public static void onJoin() {
+        cleanUpIfLeft(); // a quick server switch can join before the next tick
         nextPoll = 0;
     }
 
@@ -166,6 +167,13 @@ public final class ClientMod {
         // disconnect (Minecraft.disconnect drops all tasks). So only save here, and leave the cleanup to the next tick.
         WalkedPast.saveIfUsed();
         left = true;
+    }
+
+    private static void cleanUpIfLeft() {
+        if (left) {
+            left = false;
+            cleanUp();
+        }
     }
 
     /** Forgets everything about the world we left. On the render thread, since it frees textures. */
@@ -263,10 +271,7 @@ public final class ClientMod {
 
     public static void tick() {
         Minecraft mc = Minecraft.getInstance();
-        if (left) {
-            left = false;
-            cleanUp();
-        }
+        cleanUpIfLeft();
         if (!mc.options.getCameraType().isFirstPerson() || !settings.showOwn) clearPopup();
         if (openRequested) {
             openRequested = false;

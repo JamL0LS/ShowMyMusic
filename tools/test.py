@@ -32,6 +32,8 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw, ImageGrab
 
+from release import jar_path, lead_of
+
 ROOT = Path(__file__).resolve().parent.parent
 REPORT = ROOT / "build" / "test-report"
 SERVICES = ["stats.fm", "Last.fm", "ListenBrainz", "Web Scrobbler"]
@@ -585,14 +587,14 @@ def sha256(path):
 def run_target(target, service_name, live=None):
     """Plays the whole scenario for one target. Returns the results.json entry."""
     started = time.time()
-    loader, mc = target.split("-", 1)
+    loader = target.split("-", 1)[0]
     tdir = ROOT / "versions" / target
     run = tdir / "build" / "test-run"
     out = REPORT / (("live-" if live else "") + target)
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir(parents=True)
     version = read_props(ROOT / "gradle.properties")["mod_version"]
-    jar = tdir / "build" / "libs" / ("show-my-music-%s-%s-%s.jar" % (loader, mc, version))
+    jar = Path(jar_path(lead_of(target), version))  # versions that share a jar play the lead's
     entry = {"jar": jar.name, "sha256": "", "passed": False, "service": "live " + live[0] if live else service_name, "seconds": 0, "checks": {}}
     checks = entry["checks"]
     display = xvfb = svc = proc = None
@@ -1054,6 +1056,20 @@ def all_targets():
     return sorted(p.name for p in (ROOT / "versions").iterdir() if p.is_dir() and re.match(r"(fabric|neoforge)-\d", p.name))
 
 
+def build_shared(targets):
+    """Games of one group run at the same time, and their Gradle runs must not build the lead's jar at once."""
+    leads = sorted({lead_of(t) for t in targets if lead_of(t) != t})
+    if not leads:
+        return
+    env = dict(os.environ)
+    env.setdefault("JAVA_HOME", "/usr/lib/jvm/java-25-openjdk-amd64")
+    for offline in (["--offline"], []):
+        if subprocess.run([str(ROOT / "gradlew"), "--console=plain", *offline, *[":%s:assemble" % l for l in leads]],
+                          cwd=ROOT, env=env, stdout=sys.stderr).returncode == 0:
+            return
+    sys.exit("could not build the shared jars")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("targets", nargs="*")
@@ -1077,6 +1093,7 @@ def main():
     REPORT.mkdir(parents=True, exist_ok=True)
     results = json.loads(results_file.read_text()) if results_file.exists() and not args.live else {}
     failed = False
+    build_shared(targets)
     try:
         with cf.ThreadPoolExecutor(max(1, args.jobs)) as pool:
             futures = {}
